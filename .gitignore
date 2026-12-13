@@ -1,13 +1,62 @@
+# ─── Node / Frontend ───
 node_modules/
 **/node_modules/
 release/
 backend-dist/
 build/
+dist/
 *.exe
 *.pkg
 *.dll
+
+# ─── Python ───
 __pycache__/
 **/__pycache__/
 *.pyc
-model_cache.json
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ─── Hassas Yapılandırma ve Sırlar ───
+.env
+.env.*
+.env.local
+.env.*.local
+.env.backup*
+config.json
+config.json.backup*
+*.backup.*
+ALES/backend/config.json
+**/config.json
+*.db
+*.sqlite
+*.sqlite3
+ales_profiles.db
+**/ales_profiles.db
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# ─── Log / Geçici ───
 *.log
+ALES_log.txt
+*.tmp
+*.temp
+.tmp/
+
+# ─── IDE / Editör ───
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── OS ───
+.DS_Store
+Thumbs.db

@@ -175,7 +175,7 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,
+      webSecurity: true,  // SECURITY: Enable web security (same-origin policy)
       zoomFactor: 1.0,
       // URUNDE DevTools KAPALI. Gelistirmede acik kaliyor, yoksa
       // "beyaz pencere" gibi bir arizayi tesbit etmenin yolu kalmaz.
@@ -185,12 +185,29 @@ function createMainWindow() {
     icon: path.join(__dirname, 'assets', 'icon.png'),
   })
 
-  // Mikrofon ve Medya İzinleri (STT / MediaRecorder için kesin izin)
+  // SECURITY: Restrict permissions - only allow what's needed
+  // MediaRecorder/STT needs microphone permission
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(true)
+    const allowedPermissions = ['media', 'microphone', 'audio-capture', 'video-capture']
+    if (allowedPermissions.includes(permission)) {
+      // Only allow for our origin (localhost:8000)
+      const url = webContents.getURL()
+      if (url && url.startsWith('http://localhost:8000')) {
+        callback(true)
+        return
+      }
+    }
+    callback(false)
   })
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
-    return true
+    const allowedPermissions = ['media', 'microphone', 'audio-capture', 'video-capture']
+    if (allowedPermissions.includes(permission)) {
+      // Only allow for our origin
+      if (requestingOrigin === 'http://localhost:8000') {
+        return true
+      }
+    }
+    return false
   })
 
   // devTools:false tek basina YETMEZ: Ctrl+Shift+I / F12 kisayollari
@@ -339,6 +356,27 @@ function createMainWindow() {
         if (mainWindow) mainWindow.loadURL(targetURL)
       }, Math.min(500 * loadTries, 3000))
     })
+
+  // SECURITY: Add Content Security Policy
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = details.responseHeaders
+    // Set CSP for our origin
+    if (details.url.startsWith('http://localhost:8000')) {
+      responseHeaders['Content-Security-Policy'] = [
+        "default-src 'self' http://localhost:8000; " +
+        "script-src 'self' 'unsafe-inline' http://localhost:8000; " +
+        "style-src 'self' 'unsafe-inline' http://localhost:8000; " +
+        "img-src 'self' data: http://localhost:8000; " +
+        "font-src 'self' http://localhost:8000; " +
+        "connect-src 'self' http://localhost:8000 ws://localhost:8000 wss://*.puter.com https://*.puter.com; " +
+        "frame-src 'self' https://*.puter.com; " +
+        "frame-ancestors 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'"
+      ]
+    }
+    callback({ responseHeaders })
+  })
 
   mainWindow.webContents.on('did-finish-load', () => {
     loadTries = 0
