@@ -2,11 +2,10 @@
 routers/tools.py — ALES Araç, Doküman ve PDF Yürütme Router'ı.
 """
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from typing import Dict, Any
-from pathlib import Path
-import json
 
 try:
     import document_generator
@@ -32,7 +31,7 @@ async def download_pdf_endpoint(filename: str):
 
 
 @router.post("/document/generate")
-async def generate_document_endpoint(data: Dict[str, Any]):
+async def generate_document_endpoint(data: dict[str, Any]):
     """Doğrudan PDF/doküman üretim API'si."""
     if document_generator is None:
         return {"ok": False, "error": "document_generator modülü yüklü değil"}

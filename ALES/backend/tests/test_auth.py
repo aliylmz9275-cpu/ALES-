@@ -74,7 +74,6 @@ class TestAuthEndpoints:
 
     def test_logout(self, sample_profile_data):
         from profile_manager import save_profile
-        from security.auth import create_session
 
         save_profile(
             sample_profile_data["access_code"],
@@ -257,8 +256,9 @@ class TestWebSocketAuth:
         self.client = TestClient(app)
 
     def test_websocket_requires_auth(self):
-        from main import app
         from fastapi.testclient import TestClient
+
+        from main import app
 
         client = TestClient(app)
         with client.websocket_connect("/ws") as ws:
@@ -293,8 +293,9 @@ class TestWebSocketAuth:
             cwd="/tmp"
         )
 
-        from main import app
         from fastapi.testclient import TestClient
+
+        from main import app
         client = TestClient(app)
 
         with client.websocket_connect(f"/ws?session_id={session_id}") as ws:

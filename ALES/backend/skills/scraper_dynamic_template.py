@@ -8,9 +8,10 @@ DUZENLENECEK YERLER asagida [DUZENLE] etiketiyle isaretli.
 
 Kurulum (bir kere): pip install playwright && playwright install chromium
 """
-from playwright.sync_api import sync_playwright
 import csv
 import time
+
+from playwright.sync_api import sync_playwright
 
 # [DUZENLE] Hedef URL
 URL = "https://ornek-site.com/urunler"

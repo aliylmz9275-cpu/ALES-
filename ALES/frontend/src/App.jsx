@@ -9,6 +9,7 @@ const WS_URL = isCloud ? window.location.origin.replace(/^http/, 'ws') + '/ws' :
 
 const ACCESS_CODE_KEY = 'ales_access_code'
 const CONV_STORAGE_KEY = 'ales_conversations_v2'
+const SETTINGS_STORAGE_KEY = 'ales_settings_v1'
 
 function authFetch(url, opts = {}) {
   return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
@@ -282,6 +283,15 @@ export default function App() {
   const [tab, setTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
+  const [settings, setSettings] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}')
+    } catch { return {} }
+  })
+
+  useEffect(() => {
+    try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings)) } catch {}
+  }, [settings])
 
   const [conversations, setConversations] = useState(() => {
     try {

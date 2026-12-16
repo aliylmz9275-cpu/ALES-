@@ -2,15 +2,17 @@
 routers/profiles.py — ALES Profil ve API Anahtarı Yönetimi Router'ı.
 """
 
-from fastapi import APIRouter, HTTPException, Request
-from typing import Dict, Any
+from typing import Any
+
+from fastapi import APIRouter
+
 import profile_manager
 
 router = APIRouter(prefix="/api", tags=["Profiles"])
 
 
 @router.post("/profile/save")
-async def save_profile_endpoint(data: Dict[str, Any]):
+async def save_profile_endpoint(data: dict[str, Any]):
     """Kullanıcı profilini ve API anahtarlarını SQLite'a kaydeder."""
     code = (data.get("access_code") or data.get("code") or "").strip()
     name = (data.get("name") or "").strip()
@@ -21,7 +23,7 @@ async def save_profile_endpoint(data: Dict[str, Any]):
 
 
 @router.post("/profile/load")
-async def load_profile_endpoint(data: Dict[str, Any]):
+async def load_profile_endpoint(data: dict[str, Any]):
     """Erişim koduna göre profili ve API anahtarlarını yükler."""
     code = (data.get("access_code") or data.get("code") or "").strip()
     if not code:

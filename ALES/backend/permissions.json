@@ -5,7 +5,8 @@
     "pip uninstall", "npm uninstall",
     "format ", "shutdown", "taskkill",
     "DROP TABLE", "DROP DATABASE", "DELETE FROM",
-    "Remove-Item -Recurse"
+    "Remove-Item -Recurse",
+    ":(){ :|:& };:"
   ],
   "always_allow": [
     "ls", "dir", "cat", "type", "echo", "pwd", "cd",

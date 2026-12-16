@@ -5,22 +5,26 @@ Provides authenticated encryption with associated data (AEAD) using AES-256-GCM.
 Key derivation uses PBKDF2 with SHA-256 from a master key.
 Master key is derived from environment variable or generated on first run.
 """
-import os
 import base64
+import binascii
+import logging
+import os
 import secrets
-from pathlib import Path
-from typing import Optional, Tuple
 
 try:
+    from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-    from cryptography.hazmat.primitives import hashes
+    _CRYPTO_AVAILABLE = True
 except ImportError:
-    AESGCM = None
-    PBKDF2HMAC = None
-    hashes = None
+    AESGCM = None  # type: ignore
+    PBKDF2HMAC = None  # type: ignore
+    hashes = None  # type: ignore
+    _CRYPTO_AVAILABLE = False
 
 from config_manager import get_appdata_dir
+
+logger = logging.getLogger(__name__)
 
 # ─── CONSTANTS ───
 SALT_SIZE = 16
@@ -50,8 +54,8 @@ def _get_or_create_master_key() -> bytes:
     if _MASTER_KEY_PATH.exists():
         try:
             return _MASTER_KEY_PATH.read_bytes()
-        except Exception:
-            pass
+        except OSError as e:
+            logger.warning("Failed to read master key, will generate new one: %s", e)
 
     # Generate new master key
     master_key = secrets.token_bytes(KEY_SIZE)
@@ -60,8 +64,8 @@ def _get_or_create_master_key() -> bytes:
     # Restrict permissions on Unix
     try:
         os.chmod(_MASTER_KEY_PATH, 0o600)
-    except Exception:
-        pass
+    except OSError as e:
+        logger.warning("Failed to set permissions on master key file: %s", e)
     return master_key
 
 
@@ -70,16 +74,16 @@ def _get_or_create_salt() -> bytes:
     if _SALT_PATH.exists():
         try:
             return _SALT_PATH.read_bytes()
-        except Exception:
-            pass
+        except OSError as e:
+            logger.warning("Failed to read salt, will generate new one: %s", e)
 
     salt = secrets.token_bytes(SALT_SIZE)
     _SALT_PATH.parent.mkdir(parents=True, exist_ok=True)
     _SALT_PATH.write_bytes(salt)
     try:
         os.chmod(_SALT_PATH, 0o600)
-    except Exception:
-        pass
+    except OSError as e:
+        logger.warning("Failed to set permissions on salt file: %s", e)
     return salt
 
 
@@ -125,7 +129,7 @@ def decrypt_data(ciphertext_b64: str) -> str:
 
     try:
         combined = base64.b64decode(ciphertext_b64)
-    except Exception as e:
+    except binascii.Error as e:
         raise ValueError(f"Invalid base64 ciphertext: {e}")
 
     if len(combined) < SALT_SIZE + NONCE_SIZE + 16:  # salt + nonce + tag minimum
@@ -143,7 +147,7 @@ def decrypt_data(ciphertext_b64: str) -> str:
     return plaintext.decode('utf-8')
 
 
-def rotate_master_key(new_password: Optional[str] = None) -> bool:
+def rotate_master_key(new_password: str | None = None) -> bool:
     """
     Rotate the master encryption key.
     Re-encrypts all stored encrypted data with the new key.
@@ -158,7 +162,8 @@ def rotate_master_key(new_password: Optional[str] = None) -> bool:
         _get_or_create_master_key()
         _get_or_create_salt()
         return True
-    except Exception:
+    except OSError as e:
+        logger.error("Failed to rotate master key: %s", e)
         return False
 
 
@@ -181,5 +186,6 @@ def is_encrypted(value: str) -> bool:
         decoded = base64.b64decode(value)
         # Check if it has the right structure: salt(16) + nonce(12) + at least tag(16)
         return len(decoded) >= SALT_SIZE + NONCE_SIZE + 16
-    except Exception:
+    except binascii.Error as e:
+        logger.debug("Failed to decode value for encryption check: %s", e)
         return False

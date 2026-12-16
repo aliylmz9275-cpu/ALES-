@@ -26,35 +26,33 @@ import shlex
 import subprocess
 import traceback
 from pathlib import Path
-from typing import Optional, Dict, Any, List
+from typing import Any
 
-from filesystem import read_file as _fs_read_file, write_file as _fs_write_file
+from filesystem import read_file as _fs_read_file
+from filesystem import write_file as _fs_write_file
 
 # Import session management
-from security.auth import get_user_cwd, set_user_cwd, get_user_todos, set_user_todos
+from security.auth import get_user_cwd, get_user_todos, set_user_cwd, set_user_todos
 
 
 # ─── WORKSPACE CONFINEMENT ───────────────────────────────────────────
-def _get_workspace_root(session_id: str = None) -> Path:
+def _get_workspace_root(session_id: str | None = None) -> Path:
     """Get the workspace root for a session."""
     if session_id:
         cwd = get_user_cwd(session_id)
-        print(f"DEBUG _get_workspace_root: session_id={session_id}, cwd={cwd}")
         if cwd:
             return Path(cwd).resolve()
     return Path(os.getcwd()).resolve()
 
 
-def _safe_path(file_path: str, session_id: str = None) -> Path:
+def _safe_path(file_path: str, session_id: str | None = None) -> Path:
     """
     Resolve and validate a file path within the workspace.
 
     Security: Prevents path traversal by ensuring the resolved path
     is within the workspace root.
     """
-    print(f"DEBUG _safe_path: file_path={file_path}, session_id={session_id}")
     workspace_root = _get_workspace_root(session_id)
-    print(f"DEBUG _safe_path: workspace_root={workspace_root}")
 
     # Expand user and environment variables
     p = Path(os.path.expandvars(os.path.expanduser(file_path)))
@@ -76,14 +74,14 @@ def _safe_path(file_path: str, session_id: str = None) -> Path:
 
 
 # ─── SESSION-AWARE CWD ───────────────────────────────────────────────
-def get_cwd(session_id: str = None) -> str:
+def get_cwd(session_id: str | None = None) -> str:
     """Get the current working directory for a session."""
     if session_id:
         return get_user_cwd(session_id)
     return os.getcwd()
 
 
-def set_cwd(path: str, session_id: str = None) -> str:
+def set_cwd(path: str, session_id: str | None = None) -> str:
     """Set the current working directory for a session."""
     if session_id:
         return set_user_cwd(session_id, path)
@@ -92,7 +90,7 @@ def set_cwd(path: str, session_id: str = None) -> str:
 
 
 # ─── SESSION-AWARE TODOS ─────────────────────────────────────────────
-def get_todos(session_id: str = None) -> List[Dict[str, Any]]:
+def get_todos(session_id: str | None = None) -> list[dict[str, Any]]:
     """Get the todo list for a session."""
     if session_id:
         return get_user_todos(session_id)
@@ -100,7 +98,7 @@ def get_todos(session_id: str = None) -> List[Dict[str, Any]]:
 
 
 # ─── TOOL 1: bash (SECURE: shell=False) ──────────────────────────────
-def bash(command: str, timeout: int = 60, session_id: str = None) -> str:
+def bash(command: str, session_id: str | None = None, timeout: int = 60) -> str:
     """
     Run a shell command securely.
 
@@ -124,7 +122,7 @@ def bash(command: str, timeout: int = 60, session_id: str = None) -> str:
         try:
             Path(target).resolve().relative_to(_get_workspace_root(session_id))
         except ValueError:
-            return f"[EXIT CODE: 1]\n[STDERR]\nAccess denied: target directory outside workspace"
+            return "[EXIT CODE: 1]\n[STDERR]\nAccess denied: target directory outside workspace"
 
         if os.path.isdir(target):
             set_cwd(target, session_id)
@@ -140,7 +138,7 @@ def bash(command: str, timeout: int = 60, session_id: str = None) -> str:
     if not args:
         return "[EXIT CODE: 1]\n[STDERR]\nEmpty command"
 
-    # Security: Deny dangerous commands
+    # Security: Deny dangerous commands and absolute path access
     dangerous_patterns = [
         "rm -rf /",
         "rm -rf /*",
@@ -151,15 +149,39 @@ def bash(command: str, timeout: int = 60, session_id: str = None) -> str:
         "format ",
         "fdisk",
         "parted",
+        "cat /etc/",
+        "cat /root/",
+        "cat /home/",
+        "cat /var/",
+        "cat /usr/",
+        "cat /opt/",
+        "cat /boot/",
+        "cat /sys/",
+        "cat /proc/",
+        "cat /dev/",
+        "cat /run/",
+        "cat /tmp/",
+        "cat /mnt/",
+        "cat /media/",
+        "ls /etc/",
+        "ls /root/",
+        "ls /home/",
+        "ls /var/",
+        "ls /usr/",
+        "cp /etc/",
+        "cp /root/",
+        "mv /etc/",
+        "rm /etc/",
     ]
     cmd_lower = command.lower()
     for pattern in dangerous_patterns:
         if pattern in cmd_lower:
-            return f"[EXIT CODE: 1]\n[STDERR]\nCommand denied: dangerous pattern detected"
+            return "[EXIT CODE: 1]\n[STDERR]\nCommand denied: dangerous pattern detected"
 
     try:
         result = subprocess.run(
             args,
+            check=False,
             shell=False,  # SECURITY: No shell injection
             capture_output=True,
             text=True,
@@ -177,15 +199,15 @@ def bash(command: str, timeout: int = 60, session_id: str = None) -> str:
             parts.append("[STDOUT]\n(no output)")
         return "\n".join(parts)
     except subprocess.TimeoutExpired:
-        return f"[EXIT CODE: -1]\n[STDERR]\nCommand timed out after {timeout}s"
+        return f"[EXIT CODE: -1]\n[STDERR]\nCommand timed out after {timeout!s}s"
     except FileNotFoundError:
         return f"[EXIT CODE: 127]\n[STDERR]\nCommand not found: {args[0]}"
-    except Exception as e:
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
         return f"[EXIT CODE: -1]\n[STDERR]\n{e}"
 
 
 # ─── TOOL 2: read_file (WORKSPACE CONFINED) ──────────────────────────
-def read_file(path: str, session_id: str = None) -> str:
+def read_file(path: str, session_id: str | None = None) -> str:
     """Read the contents of a file within the workspace."""
     try:
         p = _safe_path(path, session_id)
@@ -195,7 +217,7 @@ def read_file(path: str, session_id: str = None) -> str:
 
 
 # ─── TOOL 3: write_file (WORKSPACE CONFINED) ─────────────────────────
-def write_file(path: str, content: str, session_id: str = None) -> str:
+def write_file(path: str, content: str, session_id: str | None = None) -> str:
     """Create or overwrite a file within the workspace."""
     try:
         p = _safe_path(path, session_id)
@@ -209,7 +231,7 @@ def write_file(path: str, content: str, session_id: str = None) -> str:
 
 
 # ─── TOOL 4: edit_file (WORKSPACE CONFINED) ──────────────────────────
-def edit_file(path: str, old_string: str, new_string: str, session_id: str = None) -> str:
+def edit_file(path: str, old_string: str, new_string: str, session_id: str | None = None) -> str:
     """
     Replace an exact string in a file.
     CRITICAL: Raises ValueError if old_string is not found exactly once.
@@ -241,7 +263,7 @@ def edit_file(path: str, old_string: str, new_string: str, session_id: str = Non
 
 
 # ─── TOOL 5: grep_search (WORKSPACE CONFINED) ────────────────────────
-def grep_search(query: str, include_pattern: str = None, session_id: str = None) -> str:
+def grep_search(query: str, include_pattern: str | None = None, session_id: str | None = None) -> str:
     """Search for text in files within the workspace."""
     work_dir = _get_workspace_root(session_id)
 
@@ -271,7 +293,7 @@ def grep_search(query: str, include_pattern: str = None, session_id: str = None)
                             if pattern_re.search(line):
                                 rel = filepath.relative_to(work_dir)
                                 matches.append(f"{rel}:{i}:{line.strip()}")
-                    except Exception:
+                    except (OSError, UnicodeError):
                         continue
 
         if not matches:
@@ -282,12 +304,12 @@ def grep_search(query: str, include_pattern: str = None, session_id: str = None)
             output += f"\n... ({len(matches) - 100} more matches)"
         return output
 
-    except Exception as e:
+    except (OSError, re.error, ValueError) as e:
         return f"Search error: {e}"
 
 
 # ─── TOOL 6: glob_search (WORKSPACE CONFINED) ────────────────────────
-def glob_search(pattern: str, session_id: str = None) -> str:
+def glob_search(pattern: str, session_id: str | None = None) -> str:
     """Find files matching a glob pattern within the workspace."""
     work_dir = _get_workspace_root(session_id)
 
@@ -314,19 +336,19 @@ def glob_search(pattern: str, session_id: str = None) -> str:
                 size = os.path.getsize(m)
                 size_str = f"{size}B" if size < 1024 else f"{size//1024}KB" if size < 1048576 else f"{size//1048576}MB"
                 results.append(f"  {rel} ({size_str})")
-            except Exception:
+            except (OSError, ValueError):
                 results.append(f"  {m}")
 
         header = f"Found {len(matches)} file(s) matching '{pattern}':"
         if len(matches) > 100:
             header += " (showing first 100)"
         return header + "\n" + "\n".join(results)
-    except Exception as e:
+    except (OSError, ValueError) as e:
         return f"Glob error: {e}"
 
 
 # ─── TOOL 7: task (Sub-Agent) ────────────────────────────────────────
-def task(description: str, prompt: str, session_id: str = None) -> str:
+def task(description: str, prompt: str, session_id: str | None = None) -> str:
     """
     Spawn an isolated sub-agent with a FRESH context window.
 
@@ -337,8 +359,9 @@ def task(description: str, prompt: str, session_id: str = None) -> str:
     - Uses the same permission system (permission requests bubble up)
     """
     try:
-        from openai import OpenAI
         import os as _os
+
+        from openai import OpenAI
 
         # Get API keys from session (if available) or fallback to env
         if session_id:
@@ -400,7 +423,7 @@ def task(description: str, prompt: str, session_id: str = None) -> str:
                 fn_name = tc.function.name
                 try:
                     fn_args = json.loads(tc.function.arguments)
-                except Exception:
+                except json.JSONDecodeError:
                     fn_args = {}
 
                 # Pass session_id to sub-agent tools for workspace confinement
@@ -410,12 +433,12 @@ def task(description: str, prompt: str, session_id: str = None) -> str:
                 sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": result[:3000]})
 
         return f"[SUBTASK RESULT: {description}]\n(Sub-agent hit max turns. Last context captured.)"
-    except Exception as e:
+    except (OSError, ValueError, AttributeError, ImportError, json.JSONDecodeError) as e:
         return f"[TASK ERROR] {e}\n{traceback.format_exc()[:500]}"
 
 
 # ─── TOOL 8: todo_write (SESSION-AWARE) ──────────────────────────────
-def todo_write(items: list, session_id: str = None) -> str:
+def todo_write(items: list, session_id: str | None = None) -> str:
     """
     Update the agent's todo list for a session.
     Each item: {"id": str, "text": str, "status": "pending"|"in_progress"|"done"}.
@@ -437,7 +460,238 @@ def todo_write(items: list, session_id: str = None) -> str:
 _current_todos: list = []
 
 
-# ─── 8-TOOL SCHEMAS (OpenAI Function Calling Format) ────────────────
+# ─── GIT TOOLS ────────────────────────────────────────────────────────
+def git_status(session_id: str | None = None) -> str:
+    """Show git status in the workspace."""
+    cwd = get_cwd(session_id)
+    try:
+        result = subprocess.run(
+            ["git", "status", "--short"],
+            check=False,
+            capture_output=True, text=True, timeout=30, cwd=cwd
+        )
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\nNot a git repository or git error: {result.stderr}"
+        if not result.stdout.strip():
+            return "[STDOUT]\nWorking tree clean"
+        return f"[STDOUT]\n{result.stdout}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_status: {e}"
+
+
+def git_diff(path: str | None = None, staged: bool = False, session_id: str | None = None) -> str:
+    """Show git diff for workspace or specific file."""
+    cwd = get_cwd(session_id)
+    try:
+        cmd = ["git", "diff"]
+        if staged:
+            cmd.append("--staged")
+        if path:
+            # Validate path is within workspace
+            safe_path = _safe_path(path, session_id)
+            rel_path = safe_path.relative_to(Path(cwd))
+            cmd.append(str(rel_path))
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30, cwd=cwd)
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
+        if not result.stdout.strip():
+            return "[STDOUT]\nNo changes"
+        return f"[STDOUT]\n{result.stdout[:10000]}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_diff: {e}"
+
+
+def git_log(limit: int = 20, session_id: str | None = None) -> str:
+    """Show recent git commit history."""
+    cwd = get_cwd(session_id)
+    try:
+        result = subprocess.run(
+            ["git", "log", f"-{limit}", "--oneline", "--decorate"],
+            check=False,
+            capture_output=True, text=True, timeout=30, cwd=cwd
+        )
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
+        return f"[STDOUT]\n{result.stdout}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_log: {e}"
+
+
+def git_commit(message: str, session_id: str | None = None) -> str:
+    """Commit all staged changes with a message."""
+    cwd = get_cwd(session_id)
+    if not message or not message.strip():
+        return "[ERROR] Commit message cannot be empty"
+    try:
+        result = subprocess.run(
+            ["git", "commit", "-m", message.strip()],
+            check=False,
+            capture_output=True, text=True, timeout=30, cwd=cwd
+        )
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
+        return f"[STDOUT]\n{result.stdout}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_commit: {e}"
+
+
+def git_push(remote: str = "origin", branch: str | None = None, session_id: str | None = None) -> str:
+    """Push commits to remote."""
+    cwd = get_cwd(session_id)
+    try:
+        cmd = ["git", "push", remote]
+        if branch:
+            cmd.append(branch)
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=60, cwd=cwd)
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
+        return f"[STDOUT]\n{result.stdout}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_push: {e}"
+
+
+def git_branch(session_id: str | None = None) -> str:
+    """Show current branch and all branches."""
+    cwd = get_cwd(session_id)
+    try:
+        result = subprocess.run(
+            ["git", "branch", "-a"],
+            check=False,
+            capture_output=True, text=True, timeout=30, cwd=cwd
+        )
+        if result.returncode != 0:
+            return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
+        return f"[STDOUT]\n{result.stdout}"
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"[ERROR] git_branch: {e}"
+
+
+# ─── WEB TOOLS ────────────────────────────────────────────────────────
+def web_search(query: str, max_results: int = 10, session_id: str | None = None) -> str:
+    """Search the web using DuckDuckGo HTML scraping (no API key needed)."""
+    if not query or not query.strip():
+        return "[ERROR] Search query cannot be empty"
+    try:
+        import urllib.parse
+        import urllib.request
+        from html.parser import HTMLParser
+
+        class SearchParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.results = []
+                self.in_result = False
+                self.current = {}
+                self.data_buffer = ""
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "a" and attrs.get("class") == "result__snippet" or tag == "a" and attrs.get("class") == "result__url":
+                    self.in_result = True
+                    self.current = {"url": attrs.get("href", "")}
+
+            def handle_data(self, data):
+                if self.in_result:
+                    self.data_buffer += data
+
+            def handle_endtag(self, tag):
+                if self.in_result and tag == "a":
+                    if "snippet" not in self.current:
+                        self.current["snippet"] = self.data_buffer.strip()
+                    else:
+                        self.current["title"] = self.data_buffer.strip()
+                    self.results.append(self.current)
+                    self.current = {}
+                    self.data_buffer = ""
+                    self.in_result = False
+
+        encoded = urllib.parse.quote_plus(query)
+        url = f"https://html.duckduckgo.com/html/?q={encoded}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+
+        parser = SearchParser()
+        parser.feed(html)
+
+        if not parser.results:
+            return "No results found."
+
+        output = [f"Search results for: {query}"]
+        for i, r in enumerate(parser.results[:max_results], 1):
+            title = r.get("title", "").strip()
+            snippet = r.get("snippet", "").strip()
+            url = r.get("url", "").strip()
+            output.append(f"\n{i}. {title or url}")
+            if snippet:
+                output.append(f"   {snippet[:200]}")
+            if url:
+                output.append(f"   → {url}")
+
+        return "\n".join(output)
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        return f"[ERROR] web_search: {e}"
+
+
+def web_fetch(url: str, max_length: int = 8000, session_id: str | None = None) -> str:
+    """Fetch and extract readable content from a URL."""
+    if not url or not url.strip():
+        return "[ERROR] URL cannot be empty"
+    try:
+        import urllib.request
+        from html.parser import HTMLParser
+
+        class ContentParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.text = []
+                self.ignore = False
+                self.tag_stack = []
+
+            def handle_starttag(self, tag, attrs):
+                self.tag_stack.append(tag)
+                if tag in ("script", "style", "noscript", "nav", "header", "footer", "aside"):
+                    self.ignore = True
+
+            def handle_endtag(self, tag):
+                if self.tag_stack and self.tag_stack[-1] == tag:
+                    self.tag_stack.pop()
+                if tag in ("script", "style", "noscript", "nav", "header", "footer", "aside"):
+                    self.ignore = False
+                elif tag == "p" or tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                    self.text.append("\n")
+
+            def handle_data(self, data):
+                if not self.ignore and data.strip():
+                    self.text.append(data.strip())
+
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; ALES/1.0)",
+                "Accept": "text/html,application/xhtml+xml"
+            }
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            content_type = resp.headers.get("Content-Type", "")
+            if "text/html" not in content_type:
+                return f"[ERROR] Unsupported content type: {content_type}"
+            html = resp.read().decode("utf-8", errors="replace")
+
+        parser = ContentParser()
+        parser.feed(html)
+        text = " ".join(parser.text)
+        text = " ".join(text.split())  # Normalize whitespace
+
+        if len(text) > max_length:
+            text = text[:max_length] + "\n\n[TRUNCATED]"
+
+        return f"[FETCHED: {url}]\n\n{text}"
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        return f"[ERROR] web_fetch: {e}"
+
+
+# ─── 10-TOOL SCHEMAS (OpenAI Function Calling Format) ────────────────
 TOOLS = [
     {
         "type": "function",
@@ -609,12 +863,129 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_status",
+            "description": "Show git status (modified, staged, untracked files) in the workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_diff",
+            "description": "Show git diff for workspace or specific file. Use staged=true for staged changes.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Optional file path to diff"},
+                    "staged": {"type": "boolean", "description": "Show staged changes instead of working tree"},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_log",
+            "description": "Show recent git commit history.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "description": "Number of commits to show", "default": 20},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_commit",
+            "description": "Commit all staged changes with a message.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Commit message"},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+                "required": ["message"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_push",
+            "description": "Push commits to remote repository.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "remote": {"type": "string", "description": "Remote name", "default": "origin"},
+                    "branch": {"type": "string", "description": "Branch name (optional)"},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_branch",
+            "description": "Show current branch and all local/remote branches.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the web using DuckDuckGo. Returns top results with titles, snippets, and URLs.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "max_results": {"type": "integer", "description": "Maximum results to return", "default": 10},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_fetch",
+            "description": "Fetch and extract readable text content from a URL. Strips scripts, styles, navigation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "URL to fetch"},
+                    "max_length": {"type": "integer", "description": "Maximum characters to return", "default": 8000},
+                    "session_id": {"type": "string", "description": "Session ID for workspace confinement (auto-filled)"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
 ]
 
 
 # ─── DISPATCHER ──────────────────────────────────────────────────────
 def execute_tool(name: str, args: dict) -> str:
-    """Execute one of the 8 primitives and return its output string."""
+    """Execute one of the 10 primitives and return its output string."""
     try:
         if name == "bash":
             return bash(args.get("command", ""), session_id=args.get("session_id"))
@@ -640,6 +1011,27 @@ def execute_tool(name: str, args: dict) -> str:
             return task(args.get("description", "subtask"), args.get("prompt", ""), session_id=args.get("session_id"))
         if name == "todo_write":
             return todo_write(args.get("items", []), session_id=args.get("session_id"))
+
+        # Git tools
+        if name == "git_status":
+            return git_status(session_id=args.get("session_id"))
+        if name == "git_diff":
+            return git_diff(args.get("path"), args.get("staged", False), session_id=args.get("session_id"))
+        if name == "git_log":
+            return git_log(args.get("limit", 20), session_id=args.get("session_id"))
+        if name == "git_commit":
+            return git_commit(args.get("message", ""), session_id=args.get("session_id"))
+        if name == "git_push":
+            return git_push(args.get("remote", "origin"), args.get("branch"), session_id=args.get("session_id"))
+        if name == "git_branch":
+            return git_branch(session_id=args.get("session_id"))
+
+        # Web tools
+        if name == "web_search":
+            return web_search(args.get("query", ""), args.get("max_results", 10), session_id=args.get("session_id"))
+        if name == "web_fetch":
+            return web_fetch(args.get("url", ""), args.get("max_length", 8000), session_id=args.get("session_id"))
+
         return f"[ERROR] Unknown tool: {name}"
-    except Exception as e:
+    except (OSError, ValueError, json.JSONDecodeError, KeyError, TypeError) as e:
         return f"[ERROR] ({name}): {e}"

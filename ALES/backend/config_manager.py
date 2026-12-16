@@ -2,9 +2,11 @@
 Kalici config ve memory yonetimi.
 Dosyalar AppData'da saklanir — uygulama silinse bile kalmaya devam eder.
 """
-import os, json
-from pathlib import Path
+import json
+import os
 from datetime import datetime
+from pathlib import Path
+
 
 def get_appdata_dir() -> Path:
     """Windows AppData/Roaming/ALES klasoru"""
@@ -580,7 +582,7 @@ def list_modes() -> list:
              "active": k == active} for k, v in DEFAULT_MODES.items()]
 
 
-def get_mode_config(mode: str = None) -> dict:
+def get_mode_config(mode: str | None = None) -> dict:
     """Bir modun tam cozumlenmis konfigurasyonu: chain'deki her katman
     (provider+model) ile birlikte. model_router.py bunu okuyup zinciri kurar.
     config.json['modes'][mode] ile alan bazli override edilebilir."""
@@ -642,7 +644,7 @@ def get_mode_config(mode: str = None) -> dict:
 
 
 # ─── MODEL KATMANLARI (UI: /models) ────────────────────────────────────
-def layer_allowed(layer: str, mode: str = None) -> bool:
+def layer_allowed(layer: str, mode: str | None = None) -> bool:
     """Bu katman bu modda kullanilabilir mi?
 
     model_router._call_layer bunu savunma amacli ikinci kez cagirir: bir
@@ -847,8 +849,8 @@ def save_system_prompts(data: dict):
         json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
-def set_system_prompt(name: str = "lubv", text: str = None,
-                      enabled: bool = None) -> dict:
+def set_system_prompt(name: str = "lubv", text: str | None = None,
+                      enabled: bool | None = None) -> dict:
     """Kalici sistem promptunu yaz/ac/kapat. Doner: {enabled, text, chars}.
 
     text=None ise metne DOKUNULMAZ (sadece anahtari cevirmek icin), enabled=None

@@ -2,16 +2,17 @@
 routers/terminal.py — ALES Terminal ve Kodlama Ajanı Komut Yürütücü Router'ı.
 """
 
-from fastapi import APIRouter
-from pathlib import Path
-from typing import Dict, Any
-import subprocess
 import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
 
 router = APIRouter(prefix="/api/terminal", tags=["Terminal"])
 
 
-def run_terminal_command_internal(cmd: str, timeout: int = 45, cwd: str = None) -> Dict[str, Any]:
+def run_terminal_command_internal(cmd: str, timeout: int = 45, cwd: str | None = None) -> dict[str, Any]:
     """Komut satırında komut çalıştırır ve yapılandırılmış çıktı döner."""
     if not cmd or not str(cmd).strip():
         return {"ok": False, "error": "Komut boş olamaz"}
@@ -62,7 +63,7 @@ def run_terminal_command_internal(cmd: str, timeout: int = 45, cwd: str = None) 
 
 
 @router.post("/run")
-async def terminal_run_endpoint(data: Dict[str, Any]):
+async def terminal_run_endpoint(data: dict[str, Any]):
     """Terminalde komut çalıştırır."""
     cmd = (data.get("command") or data.get("cmd") or "").strip()
     timeout = int(data.get("timeout") or 45)

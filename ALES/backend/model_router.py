@@ -38,10 +38,16 @@ sessizce atlanir (bir sonrakine duşulur).
 import asyncio
 import re
 import time
-from typing import Optional, AsyncIterator
+from collections.abc import AsyncIterator
 
-from config_manager import (get_key, get_mode_config, get_timeouts,
-                            get_max_out, HEAVY_ONLY_LAYERS, layer_allowed)
+from config_manager import (
+    HEAVY_ONLY_LAYERS,
+    get_key,
+    get_max_out,
+    get_mode_config,
+    get_timeouts,
+    layer_allowed,
+)
 
 # Otomatik model kesfi (model_registry.py). SAVUNMACI import: bu modul
 # olmadan da router AYNEN calisir, sadece dogrulama/otomatik duzeltme
@@ -101,7 +107,7 @@ class RouterError(RuntimeError):
     """Zincirdeki hicbir katman yanit veremedi."""
 
 
-def _layer_timeout(layer: str, timeouts: dict = None) -> float:
+def _layer_timeout(layer: str, timeouts: dict | None = None) -> float:
     t = timeouts or get_timeouts()
     base_t = float(t.get(_LAYER_TIMEOUT.get(layer, "fallback_s"), 10.0))
     if adaptive_timeouts is not None:
@@ -109,7 +115,7 @@ def _layer_timeout(layer: str, timeouts: dict = None) -> float:
     return base_t
 
 
-def _layer_max_out(layer: str, want: int, caps: dict = None) -> int:
+def _layer_max_out(layer: str, want: int, caps: dict | None = None) -> int:
     """Bu katman icin gonderilecek max_tokens.
 
     NEDEN GEREKLI: max_tokens saglayici tarafinda BAGLAM PENCERESINDEN
@@ -140,7 +146,7 @@ _CTX_PAT = re.compile(
     r"(context[_ ]length|context[_ ]window|maximum context|too many tokens"
     r"|reduce the length|max_tokens.{0,40}(exceed|too large|greater)"
     r"|prompt is too long|input is too long"
-    r"|please reduce|exceeds? the (maximum|model'?s) )", re.I)
+    r"|please reduce|exceeds? the (maximum|model'?s) )", re.IGNORECASE)
 
 
 def _is_context_error(text) -> bool:
@@ -180,7 +186,7 @@ _MODEL_DEAD_PAT = re.compile(
     r"(model_not_found|model_decommissioned|invalid_model"
     r"|does not exist|no such model|unknown model|not a valid model"
     r"|model .{0,60}(not found|not available|decommissioned|deprecated|retired)"
-    r"|is no longer (available|supported))", re.I)
+    r"|is no longer (available|supported))", re.IGNORECASE)
 
 
 def _is_dead_model_error(text) -> bool:
@@ -199,7 +205,7 @@ def _is_dead_model_error(text) -> bool:
         return True
 
     if _MODEL_DEAD_PAT.search(s):
-        if not re.search(r"(invalid[_ ]api[_ ]key|unauthorized|authentication|rate[_ ]limit|quota|insufficient|billing|payment)", s, re.I):
+        if not re.search(r"(invalid[_ ]api[_ ]key|unauthorized|authentication|rate[_ ]limit|quota|insufficient|billing|payment)", s, re.IGNORECASE):
             return True
 
     return False
@@ -293,8 +299,8 @@ async def _retire_substitute(provider: str, configured: str, bad: str,
 
 # ─── TEK KATMAN CAGRISI (non-streaming) ──────────────────────────
 async def _call_layer(layer: dict, messages: list, timeout: float,
-                      tools: list = None, max_tokens: int = 4096,
-                      temperature: float = 0.5, mode: str = None) -> dict:
+                      tools: list | None = None, max_tokens: int = 4096,
+                      temperature: float = 0.5, mode: str | None = None) -> dict:
     """Tek bir katmani cagir. Doner: {ok, layer, provider, model, message,
     content, tool_calls, elapsed, error}. Key yoksa/hata/timeout -> ok=False.
 
@@ -387,7 +393,7 @@ async def _call_layer(layer: dict, messages: list, timeout: float,
                 pass
 
             return out
-        except asyncio.TimeoutError:
+        except TimeoutError:
             # Zaman asimi model adiyla ILGISIZ — iyilestirme denenmez.
             if self_heal is not None:
                 self_heal.report_provider_failure(provider, f"timeout ({timeout}s)")
@@ -526,7 +532,7 @@ def _sort_chain_by_latency(chain: list) -> list:
 
 
 # ─── SIRALI ZINCIR (multi=False) ─────────────────────────────────
-async def chat_chain(messages: list, mode: str = None, tools: list = None,
+async def chat_chain(messages: list, mode: str | None = None, tools: list | None = None,
                      max_tokens: int = 4096, temperature: float = 0.5) -> dict:
     """Modun zincirini dinamik gecikme önceliğiyle SIRAYLA dener; ilk basarili yaniti dondurur."""
     mc = get_mode_config(mode)
@@ -548,7 +554,7 @@ async def chat_chain(messages: list, mode: str = None, tools: list = None,
 
 
 # ─── PARALEL YARIS (multi=True) ──────────────────────────────────
-async def race_chain(messages: list, mode: str = None, tools: list = None,
+async def race_chain(messages: list, mode: str | None = None, tools: list | None = None,
                      max_tokens: int = 4096, temperature: float = 0.5) -> dict:
     """Modun zincirindeki katmanlari AYNI ANDA cagirir, ILK gecerli yaniti
     dondurur (en hizli). Kalan istekler iptal edilir. Multi/Heavy modlari
@@ -584,7 +590,7 @@ async def race_chain(messages: list, mode: str = None, tools: list = None,
     raise RouterError(f"[{mc['mode']}] yarista hicbir katman yanit vermedi: " + " | ".join(errors))
 
 
-async def route_chat(messages: list, mode: str = None, tools: list = None,
+async def route_chat(messages: list, mode: str | None = None, tools: list | None = None,
                      max_tokens: int = 4096, temperature: float = 0.5) -> dict:
     """Moda gore chat_chain (sirali) veya race_chain (paralel) secer."""
     mc = get_mode_config(mode)
@@ -596,7 +602,7 @@ async def route_chat(messages: list, mode: str = None, tools: list = None,
 
 
 # ─── STREAMING (token token) ─────────────────────────────────────
-async def stream_chat(messages: list, mode: str = None, tools: list = None,
+async def stream_chat(messages: list, mode: str | None = None, tools: list | None = None,
                       max_tokens: int = 4096, temperature: float = 0.5,
                       on_layer=None) -> AsyncIterator[dict]:
     """Modun zincirini SIRAYLA dener; ilk BAGLANABILEN katmandan token'lari
@@ -748,7 +754,7 @@ async def stream_chat(messages: list, mode: str = None, tools: list = None,
 
 
 # ─── OZEL YONLENDIRMELER (gorsel / kod) ──────────────────────────
-async def route_vision(messages: list, mode: str = None,
+async def route_vision(messages: list, mode: str | None = None,
                        max_tokens: int = 2048) -> dict:
     """Gorsel gorevler: modun 'vision' katmani (Gemini 2.0 Flash), key
     yoksa OpenRouter vision'a duşer. messages OpenAI vision formatinda
@@ -771,7 +777,7 @@ async def route_vision(messages: list, mode: str = None,
     raise RouterError(f"vision basarisiz: {res['error']} | {res2['error']}")
 
 
-async def route_code(messages: list, mode: str = None,
+async def route_code(messages: list, mode: str | None = None,
                      max_tokens: int = 4096) -> dict:
     """Kod/plan uretimi: modun 'code' katmani (Qwen). Cheat modunda
     unrestricted katman kod da uretebilir ama spec geregi kod->Qwen'e
@@ -889,7 +895,7 @@ def _suggest(model: str, ids: list) -> list:
 
 async def probe_all(ping: bool = True, timeout: float = 8.0) -> dict:
     """Her saglayiciyi ve her katmani dener. /test-models bunu dondurur."""
-    from config_manager import get_models, get_mode
+    from config_manager import get_mode, get_models
     models = get_models()
     mode = get_mode()
 
@@ -939,9 +945,7 @@ async def probe_all(ping: bool = True, timeout: float = 8.0) -> dict:
             "ping": pings.get(l) if ping else None,
         }
         layers.append(row)
-        if ping and not (row["ping"] or {}).get("ok"):
-            broken.append(l)
-        elif not ping and listed is False:
+        if ping and not (row["ping"] or {}).get("ok") or not ping and listed is False:
             broken.append(l)
 
     working = [l["layer"] for l in layers if l["layer"] not in broken]

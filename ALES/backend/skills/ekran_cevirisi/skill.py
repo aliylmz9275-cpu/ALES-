@@ -40,8 +40,9 @@ def _translate_text_with_groq(text: str, target_language: str, groq_key: str) ->
 
 def _translate(target_language: str = "Türkçe", region: str = "auto", progress_cb=None) -> str:
     try:
-        from config_manager import load_config
         import vision
+
+        from config_manager import load_config
 
         if progress_cb:
             progress_cb("Ekran görüntüsü alınıyor...")
@@ -77,7 +78,8 @@ def _translate(target_language: str = "Türkçe", region: str = "auto", progress
         # 2) OCR yoksa/basarisizsa: tek adimda vision modeline "oku ve cevir" sor
         if progress_cb:
             progress_cb("Vision ile okunuyor ve çevriliyor...")
-        import tempfile, os
+        import os
+        import tempfile
         path = os.path.join(tempfile.gettempdir(), "ales_translate.jpg")
         img.convert("RGB").save(path, "JPEG", quality=vision.JPEG_QUALITY, optimize=True)
         question = f"Ekrandaki yazıyı oku ve {target_language} diline çevir. Sadece çeviriyi ver, kısa tut."

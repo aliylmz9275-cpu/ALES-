@@ -8,24 +8,27 @@ Provides:
 - Request validation
 - CORS security
 """
-import time
+import hashlib
+import logging
 import re
-from typing import Optional, Callable, Dict, Any
-from functools import wraps
+import time
+from collections.abc import Callable
+from typing import Annotated, Any
 
-from fastapi import Request, Response, HTTPException, Depends, Header
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, Header, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from security.auth import (
+    UserContext,
     decode_access_token,
     get_session,
-    get_user_context,
-    cleanup_expired_sessions,
-    check_profile_ownership,
 )
+from security.auth import get_user_context as auth_get_user_context
 from security.passwords import verify_access_code
+
+logger = logging.getLogger(__name__)
 
 
 # ─── RATE LIMITING ───
@@ -35,14 +38,14 @@ class RateLimiter:
     def __init__(self, requests_per_minute: int = 60, requests_per_hour: int = 1000):
         self.rpm = requests_per_minute
         self.rph = requests_per_hour
-        self._minute_buckets: Dict[str, Dict[int, int]] = {}
-        self._hour_buckets: Dict[str, Dict[int, int]] = {}
+        self._minute_buckets: dict[str, dict[int, int]] = {}
+        self._hour_buckets: dict[str, dict[int, int]] = {}
 
     def _get_bucket_key(self, identifier: str, window_seconds: int) -> str:
         """Get the current time bucket key."""
         return f"{identifier}:{int(time.time() // window_seconds)}"
 
-    def check_rate_limit(self, identifier: str) -> tuple[bool, Dict[str, int]]:
+    def check_rate_limit(self, identifier: str) -> tuple[bool, dict[str, str]]:
         """Check if request is within rate limits. Returns (allowed, headers)."""
         now = time.time()
         minute_bucket = int(now // 60)
@@ -107,8 +110,8 @@ security = HTTPBearer(auto_error=False)
 
 
 async def get_current_session(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    x_session_id: Optional[str] = Header(None, alias="X-Session-ID"),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
+    x_session_id: Annotated[str | None, Header(alias="X-Session-ID")] = None,
 ) -> str:
     """Extract and validate session from JWT token or session header."""
     session_id = None
@@ -133,10 +136,9 @@ async def get_current_session(
     return session_id
 
 
-async def get_current_user_context(session_id: str = Depends(get_current_session)) -> "UserContext":
+async def get_current_user_context(session_id: Annotated[str, Depends(get_current_session)]) -> UserContext:
     """Get the user context for the current session."""
-    from security.auth import get_user_context
-    context = get_user_context(session_id)
+    context = auth_get_user_context(session_id)
     if not context:
         raise HTTPException(status_code=401, detail="Session not found")
     return context
@@ -149,8 +151,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(
         self,
         app,
-        exempt_paths: Optional[list] = None,
-        exempt_patterns: Optional[list] = None,
+        exempt_paths: list | None = None,
+        exempt_patterns: list | None = None,
     ):
         super().__init__(app)
         self.exempt_paths = set(exempt_paths or [
@@ -216,7 +218,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Rate limiting middleware."""
 
-    def __init__(self, app, limiter: Optional[RateLimiter] = None):
+    def __init__(self, app, limiter: RateLimiter | None = None):
         super().__init__(app)
         self.limiter = limiter or rate_limiter
 
@@ -303,8 +305,9 @@ class RequestValidationMiddleware(BaseHTTPMiddleware):
                     status_code=400,
                     content={"detail": "Invalid JSON"},
                 )
-            except Exception:
-                pass  # Let the endpoint handle other errors
+            except (ValueError, TypeError, OSError) as e:
+                logger.warning("Request validation error: %s", e)
+                # Let the endpoint handle other errors
 
         return await call_next(request)
 
@@ -331,9 +334,9 @@ class RequestValidationMiddleware(BaseHTTPMiddleware):
 # ─── WEBSOCKET AUTHENTICATION ───
 async def authenticate_websocket(
     websocket,
-    access_code: Optional[str] = None,
-    session_id: Optional[str] = None,
-) -> Optional[str]:
+    access_code: str | None = None,
+    session_id: str | None = None,
+) -> str | None:
     """Authenticate a WebSocket connection."""
     # Try session ID first
     if session_id:
@@ -352,5 +355,4 @@ async def authenticate_websocket(
     return None
 
 
-import hashlib
 from security.auth import _active_sessions

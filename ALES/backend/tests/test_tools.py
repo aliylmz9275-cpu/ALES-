@@ -1,10 +1,10 @@
 """
 Tests for tool router - workspace confinement, injection prevention, session isolation.
 """
-import pytest
-import os
 import tempfile
 from pathlib import Path
+
+import pytest
 
 
 class TestFileTools:
@@ -26,8 +26,8 @@ class TestFileTools:
 
     def test_read_file_within_workspace(self):
         """Reading file within workspace should work."""
+        from security.auth import _active_sessions, get_user_cwd
         from tool_router import read_file
-        from security.auth import get_user_cwd, _active_sessions
 
         # Debug
         print(f"DEBUG: session_id = {self.session_id}")
@@ -57,7 +57,7 @@ class TestFileTools:
 
     def test_write_file_within_workspace(self):
         """Writing file within workspace should work."""
-        from tool_router import write_file, read_file
+        from tool_router import read_file, write_file
 
         result = write_file("new_file.txt", "New content", session_id=self.session_id)
         assert "OK" in result or "Yazildi" in result
@@ -75,7 +75,7 @@ class TestFileTools:
 
     def test_edit_file_within_workspace(self):
         """Editing file within workspace should work."""
-        from tool_router import write_file, edit_file, read_file
+        from tool_router import edit_file, read_file, write_file
 
         # Create file
         write_file("edit_test.txt", "old content", session_id=self.session_id)
@@ -90,7 +90,7 @@ class TestFileTools:
 
     def test_edit_file_exact_once_requirement(self):
         """edit_file should require exact single match."""
-        from tool_router import write_file, edit_file
+        from tool_router import edit_file, write_file
 
         # Create file with duplicate content
         write_file("dup.txt", "foo\nfoo\nfoo", session_id=self.session_id)
@@ -101,7 +101,7 @@ class TestFileTools:
 
     def test_edit_file_not_found(self):
         """edit_file should fail if old_string not found."""
-        from tool_router import write_file, edit_file
+        from tool_router import edit_file, write_file
 
         write_file("notfound.txt", "original", session_id=self.session_id)
 
@@ -247,14 +247,17 @@ class TestTodoTool:
 
     @pytest.fixture(autouse=True)
     def setup_session(self):
-        from security.auth import create_session, delete_session, get_user_todos, set_user_todos
+        from security.auth import (
+            create_session,
+            delete_session,
+        )
 
         self.session_id = create_session("test_user", "hash", "Test", {}, "/tmp")
         yield
         delete_session(self.session_id)
 
     def test_todo_write_updates_session(self):
-        from tool_router import todo_write, get_todos
+        from tool_router import get_todos, todo_write
 
         items = [
             {"id": "1", "text": "Task 1", "status": "pending"},
@@ -275,8 +278,8 @@ class TestTodoTool:
         assert "ERROR" in result
 
     def test_todo_isolation(self):
+        from security.auth import create_session, delete_session, get_user_todos
         from tool_router import todo_write
-        from security.auth import create_session, get_user_todos, delete_session
 
         s2 = create_session("user2", "hash2", "Test2", {}, "/tmp")
 

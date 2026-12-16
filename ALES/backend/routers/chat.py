@@ -2,15 +2,16 @@
 routers/chat.py — ALES Görev Planlayıcı ve Sohbet Destek Router'ı.
 """
 
-from fastapi import APIRouter, HTTPException
-from typing import Dict, Any
+from typing import Any
+
 import plan_manager
+from fastapi import APIRouter, HTTPException
 
 router = APIRouter(prefix="/api", tags=["Chat & Plans"])
 
 
 @router.post("/plan/create")
-async def plan_create_endpoint(data: Dict[str, Any]):
+async def plan_create_endpoint(data: dict[str, Any]):
     """Hedefe göre adım adım plan oluşturur."""
     goal = (data.get("goal") or "").strip()
     detail_level = data.get("detail_level", "medium")
@@ -21,7 +22,7 @@ async def plan_create_endpoint(data: Dict[str, Any]):
 
 
 @router.post("/plan/execute")
-async def plan_execute_endpoint(data: Dict[str, Any]):
+async def plan_execute_endpoint(data: dict[str, Any]):
     """Planı sırayla yürütür."""
     plan_id = (data.get("plan_id") or "").strip()
     if not plan_id:

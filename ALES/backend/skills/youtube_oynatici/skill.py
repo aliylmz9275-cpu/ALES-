@@ -6,6 +6,7 @@ Her skill.py'nin uymasi gereken sozlesme:
 """
 import re
 import webbrowser
+
 import httpx
 
 SKILL_TOOLS = [

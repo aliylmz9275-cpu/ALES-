@@ -3,8 +3,8 @@ Test configuration and fixtures for ALES.
 """
 import os
 import tempfile
+
 import pytest
-from pathlib import Path
 
 # Set test environment before importing app modules
 os.environ["ALES_TEST_MODE"] = "1"

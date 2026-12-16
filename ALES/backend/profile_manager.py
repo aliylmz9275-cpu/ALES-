@@ -15,7 +15,7 @@ import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Any
 
 try:
     from config_manager import get_appdata_dir
@@ -32,9 +32,12 @@ def _get_db_path() -> Path:
     return DB_DIR / "ales_profiles.db"
 
 # Security imports
-from security.crypto import encrypt_data, decrypt_data, is_encrypted
-from security.passwords import hash_access_code, verify_access_code, needs_rehash, migrate_hash
-
+from security.crypto import decrypt_data, encrypt_data, is_encrypted
+from security.passwords import (
+    hash_access_code,
+    needs_rehash,
+    verify_access_code,
+)
 
 # ─── DATABASE SCHEMA ───
 # Current schema version
@@ -240,7 +243,7 @@ def _migrate_to_v2():
             params.append(1)
 
             # Clear plaintext keys (set to empty)
-            for plain_col in key_mapping.keys():
+            for plain_col in key_mapping:
                 set_clauses.append(f"{plain_col} = ''")
 
             params.append(row["id"])
@@ -329,7 +332,7 @@ KEY_NAME_MAP = {
 }
 
 
-def _normalize_keys(keys: Dict[str, Any]) -> Dict[str, str]:
+def _normalize_keys(keys: dict[str, Any]) -> dict[str, str]:
     """Normalize key dictionary to standard column names."""
     normalized = {col: "" for col in KEY_COLUMNS}
     if not keys:
@@ -342,7 +345,7 @@ def _normalize_keys(keys: Dict[str, Any]) -> Dict[str, str]:
     return normalized
 
 
-def _encrypt_keys(keys: Dict[str, str]) -> Dict[str, str]:
+def _encrypt_keys(keys: dict[str, str]) -> dict[str, str]:
     """Encrypt all non-empty keys."""
     encrypted = {}
     for plain_col, enc_col in zip(KEY_COLUMNS, ENCRYPTED_KEY_COLUMNS):
@@ -354,7 +357,7 @@ def _encrypt_keys(keys: Dict[str, str]) -> Dict[str, str]:
     return encrypted
 
 
-def _decrypt_keys(row: sqlite3.Row) -> Dict[str, str]:
+def _decrypt_keys(row: sqlite3.Row) -> dict[str, str]:
     """Decrypt keys from a database row."""
     keys = {}
     for plain_col, enc_col in zip(KEY_COLUMNS, ENCRYPTED_KEY_COLUMNS):
@@ -371,7 +374,7 @@ def _decrypt_keys(row: sqlite3.Row) -> Dict[str, str]:
 
 
 # ─── PROFILE OPERATIONS ───
-def save_profile(access_code: str, name: str = "", keys: Dict[str, Any] = None, **kwargs) -> Dict[str, Any]:
+def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None = None, **kwargs) -> dict[str, Any]:
     """Erişim koduna göre profili ve anahtarları kaydeder veya günceller (Upsert).
 
     Security: access_code is hashed, API keys are encrypted before storage.
@@ -442,7 +445,7 @@ def save_profile(access_code: str, name: str = "", keys: Dict[str, Any] = None, 
     }
 
 
-def load_profile(access_code: str) -> Dict[str, Any]:
+def load_profile(access_code: str) -> dict[str, Any]:
     """Erişim koduna göre profili ve anahtarları veritabanından yükler.
 
     Security: access_code is verified against hash, keys are decrypted.
@@ -538,7 +541,7 @@ def _migrate_single_profile(profile_id: int, access_code: str):
         conn.commit()
 
 
-def list_profiles() -> List[Dict[str, Any]]:
+def list_profiles() -> list[dict[str, Any]]:
     """Kayıtlı profillerin özet listesini döner (anahtarlar hariç)."""
     with _get_connection() as conn:
         cursor = conn.cursor()
@@ -610,7 +613,7 @@ def verify_access_code_for_profile(access_code: str) -> bool:
         return cursor.fetchone() is not None
 
 
-def get_profile_by_hash(access_code_hash: str) -> Optional[Dict[str, Any]]:
+def get_profile_by_hash(access_code_hash: str) -> dict[str, Any] | None:
     """Get profile by access code hash (for session restoration)."""
     with _get_connection() as conn:
         cursor = conn.cursor()

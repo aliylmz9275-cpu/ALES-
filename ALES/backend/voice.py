@@ -18,10 +18,10 @@ acilmadan, VE kullanicinin o an kullandigi cihazda (PC ya da telefon,
 hangisinden bakiyorsa) ses cikiyor.
 """
 import asyncio
+import concurrent.futures
 import os
 import re
 import time
-import concurrent.futures
 
 
 def _clean_for_speech(text: str) -> str:
@@ -119,7 +119,7 @@ def synthesize_openai(text: str, api_key: str, voice_id: str = "alloy"):
         return None
 
 
-def synthesize_elevenlabs(text: str, api_key: str, voice_id: str = None):
+def synthesize_elevenlabs(text: str, api_key: str, voice_id: str | None = None):
     """ElevenLabs ile ses uretir. Basarili olursa ham mp3 bytes, olmazsa None doner."""
     if not api_key or not str(api_key).strip():
         return None
@@ -226,8 +226,8 @@ def synthesize_sapi_sync(text: str) -> bytes | None:
     """Windows SAPI (SpVoice + SpFileStream) cevrimdisi WAV uretimi."""
     path = _temp_path("ales_voice_sapi.wav")
     try:
-        import win32com.client
         import pythoncom
+        import win32com.client
         pythoncom.CoInitialize()
         sp = win32com.client.Dispatch("SAPI.SpVoice")
         fs = win32com.client.Dispatch("SAPI.SpFileStream")

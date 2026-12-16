@@ -2,10 +2,10 @@
 ALES Custom Skills Registry
 Self-Evolution (Darwin-Gödel) motorunun otomatik ürettiği ve doğruladığı Python becerileri.
 """
-import os
-import sys
 import importlib
+import sys
 from pathlib import Path
+
 
 def load_all_custom_skills():
     """custom_skills klasöründeki tüm geçerli .py modüllerini dinamik olarak yükler."""

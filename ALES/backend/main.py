@@ -35,58 +35,78 @@ def _boot_streams():
         d = os.path.dirname(os.path.abspath(sys.executable))
         p = os.path.join(d, "ALES_log.txt")
         big = os.path.exists(p) and os.path.getsize(p) > 2_000_000
-        fh = open(p, "w" if big else "a", encoding="utf-8", errors="replace", buffering=1)
-        ALES_LOG_PATH = p
-    except Exception:
+        with open(p, "w" if big else "a", encoding="utf-8", errors="replace", buffering=1) as fh:
+            ALES_LOG_PATH = p
+            if sys.stdout is None:
+                sys.stdout = fh
+            if sys.stderr is None:
+                sys.stderr = fh
+            print(f"\n{'='*60}\n[ALES] PID {os.getpid()} · {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'='*60}")
+    except OSError:
         try:
-            fh = open(os.devnull, "w")
-        except Exception:
+            with open(os.devnull, "w") as fh:
+                if sys.stdout is None:
+                    sys.stdout = fh
+                if sys.stderr is None:
+                    sys.stderr = fh
+        except OSError:
             return
-    if sys.stdout is None:
-        sys.stdout = fh
-    if sys.stderr is None:
-        sys.stderr = fh
-    print(f"\n{'='*60}\n[ALES] PID {os.getpid()} · {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'='*60}")
 
 
 _boot_streams()
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Depends, Header
+# Standard library
+from typing import Annotated
+
+# Third-party
+from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from config_manager import BASE_SYSTEM, load_config, save_config, get_key
 import profile_manager
-from tool_router import TOOLS, execute_tool, get_cwd, get_todos
 import voice
 
-# Security imports
+# Local
+from config_manager import BASE_SYSTEM, load_config
+from cost_tracker import (
+    get_all_sessions_cost,
+    get_session_cost,
+    record_usage,
+)
+from hooks import create_hook_context, hooks
 from security.auth import (
-    create_session,
-    get_session,
-    get_user_context,
-    create_access_token,
-    delete_session,
-    cleanup_expired_sessions,
-    set_user_cwd,
-    get_user_cwd,
-    set_user_todos,
-    get_user_todos,
     add_conversation_message,
+    create_access_token,
+    create_session,
+    delete_session,
     get_conversation_history,
     get_effective_keys,
+    get_user_context,
+    get_user_cwd,
+    get_user_todos,
+    set_user_cwd,
     update_session_data,
 )
 from security.middleware import (
     AuthMiddleware,
     RateLimitMiddleware,
-    SecurityHeadersMiddleware,
     RequestValidationMiddleware,
+    SecurityHeadersMiddleware,
+    authenticate_websocket,
     get_current_session,
     get_current_user_context,
-    authenticate_websocket,
 )
+from session_store import (
+    list_persisted_sessions,
+    register_auto_save_hook,
+    restore_session,
+    save_session,
+)
+from tool_router import TOOLS, execute_tool, get_cwd, get_todos
+
+# Register auto-save hook
+register_auto_save_hook()
 
 # ─── APP ───────────────────────────────────────────────────────────
 app = FastAPI(title="ALES", version="7.0")
@@ -104,7 +124,7 @@ MAX_AGENT_TURNS = 15
 EXECUTOR = ThreadPoolExecutor(max_workers=4)
 
 # ─── PROJECT MEMORY (ALES.md) ──────────────────────────────────────
-def load_ales_md(cwd: str = None) -> str:
+def load_ales_md(cwd: str | None = None) -> str:
     search_dirs = [cwd] if cwd else []
     search_dirs.extend([os.getcwd(), str(Path.home())])
     for d in search_dirs:
@@ -115,7 +135,7 @@ def load_ales_md(cwd: str = None) -> str:
             try:
                 content = Path(p).read_text(encoding="utf-8", errors="replace")[:4000]
                 return f"\n\n[ALES.md Project Memory]\n{content}\n"
-            except Exception:
+            except (OSError, UnicodeError):
                 pass
     return ""
 
@@ -131,7 +151,7 @@ def _load_permissions() -> dict:
         return _permissions_cache
     try:
         _permissions_cache = json.loads(_PERMISSIONS_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, json.JSONDecodeError):
         _permissions_cache = {"destructive_patterns": [], "always_allow": []}
     return _permissions_cache
 
@@ -163,7 +183,7 @@ def should_compact(messages: list, max_context: int = 8192) -> bool:
 
 
 async def auto_compact(messages: list, client_info: tuple) -> list:
-    provider, client, model = client_info
+    _provider, client, model = client_info
     if len(messages) < 4:
         return messages
     system_msg = messages[0] if messages[0].get("role") == "system" else None
@@ -183,7 +203,7 @@ async def auto_compact(messages: list, client_info: tuple) -> list:
     try:
         resp = client.chat.completions.create(model=model, messages=summary_prompt, max_tokens=1024)
         summary = resp.choices[0].message.content
-    except Exception:
+    except (AttributeError, IndexError, OSError):
         summary = None
     result = []
     if system_msg:
@@ -195,7 +215,7 @@ async def auto_compact(messages: list, client_info: tuple) -> list:
 
 
 # ─── LLM CLIENT CHAIN ──────────────────────────────────────────────
-def get_clients(session_id: str = None) -> list:
+def get_clients(session_id: str | None = None) -> list:
     """Return ordered list of (provider, client, model) tuples for fallback.
 
     If session_id provided, use session-specific keys.
@@ -255,7 +275,7 @@ def get_clients(session_id: str = None) -> list:
     return clients
 
 
-def get_client(session_id: str = None):
+def get_client(session_id: str | None = None):
     clients = get_clients(session_id)
     if clients:
         return clients[0][0], clients[0][1]
@@ -274,8 +294,102 @@ def _extract_thoughts(text: str) -> tuple:
     return thoughts, cleaned
 
 
+# ─── STREAMING RESPONSE PROCESSOR ──────────────────────────────────
+async def process_streaming_response(stream, ws: WebSocket, turn: int, provider: str, model: str):
+    """
+    Process streaming response from LLM.
+
+    Yields thought tokens and tool calls as they arrive.
+    Returns the final message object when complete.
+    """
+
+    content_buffer = ""
+    tool_calls_buffer = []
+    current_tool_call = None
+
+    try:
+        async for chunk in stream:
+            if not chunk.choices:
+                continue
+
+            delta = chunk.choices[0].delta
+
+            # Stream content tokens
+            if delta.content:
+                content_buffer += delta.content
+                # Check for thought tags in streaming content
+                if "<thought>" in content_buffer and "</thought>" in content_buffer:
+                    thoughts, _ = _extract_thoughts(content_buffer)
+                    for th in thoughts:
+                        if ws:
+                            await ws.send_json({"type": "thought", "content": th})
+
+            # Stream tool calls
+            if delta.tool_calls:
+                for tc in delta.tool_calls:
+                    if tc.index is not None:
+                        # New tool call started
+                        if current_tool_call is not None:
+                            tool_calls_buffer.append(current_tool_call)
+
+                        current_tool_call = {
+                            "id": tc.id or f"call_{tc.index}",
+                            "type": "function",
+                            "function": {
+                                "name": tc.function.name or "",
+                                "arguments": tc.function.arguments or ""
+                            }
+                        }
+                    else:
+                        # Continuation of current tool call
+                        if current_tool_call is not None and tc.function.arguments:
+                            current_tool_call["function"]["arguments"] += tc.function.arguments
+
+        # Add the last tool call
+        if current_tool_call is not None:
+            tool_calls_buffer.append(current_tool_call)
+
+        # Extract thoughts from final content
+        thoughts, clean_text = _extract_thoughts(content_buffer)
+        for th in thoughts:
+            if ws:
+                await ws.send_json({"type": "thought", "content": th})
+
+        # Create message object compatible with non-streaming response
+        class MockChoice:
+            def __init__(self, content, tool_calls):
+                self.message = MockMessage(content, tool_calls)
+
+        class MockMessage:
+            def __init__(self, content, tool_calls):
+                self.content = content
+                self.tool_calls = tool_calls
+
+        # Convert tool calls to mock objects
+        mock_tool_calls = []
+        for tc in tool_calls_buffer:
+            class MockToolCall:
+                def __init__(self, id, name, args):
+                    self.id = id
+                    self.type = "function"
+                    self.function = MockFunction(name, args)
+
+            class MockFunction:
+                def __init__(self, name, args):
+                    self.name = name
+                    self.arguments = args
+
+            mock_tool_calls.append(MockToolCall(tc["id"], tc["function"]["name"], tc["function"]["arguments"]))
+
+        return MockMessage(clean_text, mock_tool_calls if mock_tool_calls else None)
+
+    except (OSError, AttributeError, TypeError, ValueError) as e:
+        print(f"[STREAM ERROR] {e}")
+        return None
+
+
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list = None, session_id: str = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None):
     """
     Strict 15-iteration ReAct loop.
 
@@ -329,23 +443,59 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
     while turn < MAX_AGENT_TURNS:
         turn += 1
+
+        # HOOK: pre_turn
+        messages = await hooks.run_pre_turn(session_id or "", turn, messages)
+
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
 
         try:
-            response = client.chat.completions.create(
+            # Streaming LLM response
+            stream = client.chat.completions.create(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
                 tool_choice="auto",
                 max_tokens=4096,
                 temperature=0.1,
+                stream=True,
             )
-            msg = response.choices[0].message
+
+            # Process streaming response
+            msg = await process_streaming_response(stream, ws, turn, provider, model)
+            if msg is None:
+                # Provider failed, try next
+                if client_idx + 1 < len(clients):
+                    prev_label = f"{provider}:{model}"
+                    client_idx += 1
+                    provider, client, default_model = clients[client_idx]
+                    model = cfg.get("model") or default_model
+                    yield {
+                        "type": "status",
+                        "content": f"⚠️ {prev_label} hata verdi, {provider}:{model} deneniyor...",
+                    }
+                    turn -= 1
+                    continue
+                yield {"type": "error", "content": "LLM Hatası: Tüm sağlayıcılar başarısız oldu"}
+                return
 
             # Stream <thought> tags
             thoughts, clean_text = _extract_thoughts(msg.content or "")
             for th in thoughts:
                 yield {"type": "thought", "content": th}
+
+            # Cost tracking: estimate tokens for this turn
+            if session_id:
+                input_text = json.dumps(messages, ensure_ascii=False)
+                output_text = msg.content or ""
+                record_usage(
+                    session_id=session_id,
+                    model=model,
+                    input_tokens=len(input_text) // 4,
+                    output_tokens=len(output_text) // 4,
+                    tool="llm",
+                    turn=turn
+                )
 
             # No tool calls → final answer
             if not msg.tool_calls:
@@ -374,60 +524,83 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 fn_name = tool_call.function.name
                 try:
                     fn_args = json.loads(tool_call.function.arguments)
-                except Exception:
+                except json.JSONDecodeError:
                     fn_args = {}
 
                 # Add session_id to tool args for filesystem tools
                 if session_id and fn_name in ("read_file", "write_file", "edit_file", "glob_search", "grep_search", "bash", "run_bash"):
                     fn_args["session_id"] = session_id
 
-                # ── PERMISSION GATE (bash only, deny-first) ──────────
-                if fn_name in ("bash", "run_bash") and is_destructive(fn_args.get("command", "")):
-                    cmd = fn_args.get("command", "")
-                    yield {"type": "permission_request", "command": cmd, "tool_call_id": tool_call.id}
-                    req_id = tool_call.id
-                    _permission_requests[req_id] = asyncio.Event()
-                    _permission_results[req_id] = None
-                    try:
-                        await asyncio.wait_for(_permission_requests[req_id].wait(), timeout=120)
-                    except asyncio.TimeoutError:
-                        _permission_results[req_id] = False
-                    allowed = _permission_results.pop(req_id, False)
-                    _permission_requests.pop(req_id, None)
+                # ── HOOK: pre_tool ────────────────────────────────────
+                hook_ctx = create_hook_context(
+                    tool_name=fn_name,
+                    args=fn_args,
+                    session_id=session_id,
+                    turn=turn
+                )
+                hook_result = await hooks.run_pre_tool(hook_ctx)
 
-                    if not allowed:
-                        observation = "Observation: Kullanıcı bu komutu reddetti. Farklı bir yaklaşım dene."
-                        yield {"type": "tool_denied", "tool": fn_name, "command": cmd}
+                if not hook_result.allowed:
+                    observation = f"Observation: Hook denied tool: {hook_result.message or 'Not allowed'}"
+                    yield {"type": "tool_denied", "tool": fn_name, "reason": hook_result.message}
+                else:
+                    # Use modified args if hook provided them
+                    if hook_result.modified_args:
+                        fn_args = hook_result.modified_args
+
+                    # ── PERMISSION GATE (bash only, deny-first) ──────────
+                    if fn_name in ("bash", "run_bash") and is_destructive(fn_args.get("command", "")):
+                        cmd = fn_args.get("command", "")
+                        yield {"type": "permission_request", "command": cmd, "tool_call_id": tool_call.id}
+                        req_id = tool_call.id
+                        _permission_requests[req_id] = asyncio.Event()
+                        _permission_results[req_id] = None
+                        try:
+                            await asyncio.wait_for(_permission_requests[req_id].wait(), timeout=120)
+                        except TimeoutError:
+                            _permission_results[req_id] = False
+                        allowed = _permission_results.pop(req_id, False)
+                        _permission_requests.pop(req_id, None)
+
+                        if not allowed:
+                            observation = "Observation: Kullanıcı bu komutu reddetti. Farklı bir yaklaşım dene."
+                            yield {"type": "tool_denied", "tool": fn_name, "command": cmd}
+                        else:
+                            yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
+                            raw_out = await asyncio.get_event_loop().run_in_executor(
+                                EXECUTOR, execute_tool, fn_name, fn_args
+                            )
+                            # HOOK: post_tool
+                            raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
+                            observation = f"Observation:\n{raw_out}"
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+
+                    # ── TODO_WRITE: also broadcast todos to UI ────────────
+                    elif fn_name == "todo_write":
+                        yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
+                        raw_out = await asyncio.get_event_loop().run_in_executor(
+                            EXECUTOR, execute_tool, fn_name, fn_args
+                        )
+                        # HOOK: post_tool
+                        raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
+                        observation = f"Observation:\n{raw_out}"
+                        yield {"type": "tool_result", "tool": fn_name, "result": raw_out}
+                        # Broadcast updated todos to frontend
+                        if session_id:
+                            yield {"type": "todos", "items": get_user_todos(session_id)}
+                        else:
+                            yield {"type": "todos", "items": get_todos()}
+
+                    # ── ALL OTHER TOOLS ───────────────────────────────────
                     else:
                         yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
                         raw_out = await asyncio.get_event_loop().run_in_executor(
                             EXECUTOR, execute_tool, fn_name, fn_args
                         )
+                        # HOOK: post_tool
+                        raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                         observation = f"Observation:\n{raw_out}"
                         yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
-
-                # ── TODO_WRITE: also broadcast todos to UI ────────────
-                elif fn_name == "todo_write":
-                    yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
-                    raw_out = await asyncio.get_event_loop().run_in_executor(
-                        EXECUTOR, execute_tool, fn_name, fn_args
-                    )
-                    observation = f"Observation:\n{raw_out}"
-                    yield {"type": "tool_result", "tool": fn_name, "result": raw_out}
-                    # Broadcast updated todos to frontend
-                    if session_id:
-                        yield {"type": "todos", "items": get_user_todos(session_id)}
-                    else:
-                        yield {"type": "todos", "items": get_todos()}
-
-                # ── ALL OTHER TOOLS ───────────────────────────────────
-                else:
-                    yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
-                    raw_out = await asyncio.get_event_loop().run_in_executor(
-                        EXECUTOR, execute_tool, fn_name, fn_args
-                    )
-                    observation = f"Observation:\n{raw_out}"
-                    yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
 
                 # Append tool result as observation
                 messages.append({
@@ -436,7 +609,10 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                     "content": observation[:5000],
                 })
 
-        except Exception as e:
+            # HOOK: post_turn
+            await hooks.run_post_turn(session_id or "", turn, messages, None)
+
+        except BaseException as e:  # noqa: BLE001
             # Try next provider in fallback chain
             if client_idx + 1 < len(clients):
                 prev_label = f"{provider}:{model}"
@@ -524,14 +700,17 @@ async def websocket_endpoint(ws: WebSocket):
 
     except WebSocketDisconnect:
         _conversations.pop(conn_id, None)
-    except Exception as e:
+    except (OSError, RuntimeError, ValueError) as e:
         print(f"[WS ERROR] {e}")
         _conversations.pop(conn_id, None)
 
 
+from security.auth import UserContext
+
+
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status(context = Depends(get_current_user_context)):
+async def status(context: Annotated[UserContext, Depends(get_current_user_context)]):
     provider, client = get_client(context.session_id)
     return {
         "status": "running",
@@ -545,7 +724,7 @@ async def status(context = Depends(get_current_user_context)):
 
 
 @app.get("/config")
-async def get_config(context = Depends(get_current_user_context)):
+async def get_config(context: Annotated[UserContext, Depends(get_current_user_context)]):
     cfg = load_config()
     # Mask keys in response
     masked = {}
@@ -558,7 +737,7 @@ async def get_config(context = Depends(get_current_user_context)):
 
 
 @app.post("/config")
-async def set_config(request: Request, context = Depends(get_current_user_context)):
+async def set_config(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
     data = await request.json()
     # Store config in session instead of global file
     update_data = {"config": data}
@@ -566,6 +745,46 @@ async def set_config(request: Request, context = Depends(get_current_user_contex
         update_data["cwd"] = data["cwd"]
     update_session_data(context.session_id, update_data)
     return {"ok": True}
+
+
+# ─── COST TRACKING ENDPOINTS ───────────────────────────────────────
+@app.get("/cost")
+async def get_cost(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Get cost summary for current session."""
+    summary = get_session_cost(context.session_id)
+    if not summary:
+        return {"session_id": context.session_id, "total_cost_usd": 0.0, "total_tokens": 0}
+    return summary.to_dict()
+
+
+@app.get("/cost/all")
+async def get_all_cost(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Get cost summary for all sessions (admin)."""
+    return get_all_sessions_cost()
+
+
+# ─── SESSION PERSISTENCE ENDPOINTS ─────────────────────────────────
+@app.post("/session/save")
+async def save_session_endpoint(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Save current session to disk."""
+    ok = save_session(context.session_id)
+    return {"ok": ok, "session_id": context.session_id}
+
+
+@app.post("/session/restore")
+async def restore_session_endpoint(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Restore session from disk."""
+    data = await request.json()
+    session_id = data.get("session_id", context.session_id)
+    ok = restore_session(session_id)
+    return {"ok": ok, "session_id": session_id}
+
+
+@app.get("/session/list")
+async def list_sessions_endpoint(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """List persisted sessions for current user."""
+    sessions = list_persisted_sessions(context.user_id)
+    return {"sessions": sessions}
 
 
 # ─── ACCESS CODE PROFILE AUTH (SQLite) ───────────────────────────
@@ -666,14 +885,14 @@ async def auth_register(request: Request):
 
 
 @app.post("/api/auth/logout")
-async def auth_logout(session_id: str = Depends(get_current_session)):
+async def auth_logout(session_id: Annotated[str, Depends(get_current_session)]):
     """Logout and invalidate session."""
     delete_session(session_id)
     return {"success": True, "message": "Logged out"}
 
 
 @app.get("/api/auth/me")
-async def auth_me(context = Depends(get_current_user_context)):
+async def auth_me(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Get current user info."""
     return {
         "success": True,
@@ -686,7 +905,7 @@ async def auth_me(context = Depends(get_current_user_context)):
 
 # ─── PROFILE ENDPOINTS (Protected) ───────────────────────────────
 @app.post("/api/profile/save")
-async def api_profile_save(request: Request, context = Depends(get_current_user_context)):
+async def api_profile_save(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Save/update profile keys (requires authentication)."""
     data = await request.json()
     name = (data.get("name") or "").strip()
@@ -711,7 +930,7 @@ async def api_profile_save(request: Request, context = Depends(get_current_user_
 
 
 @app.get("/api/profile/me")
-async def api_profile_me(context = Depends(get_current_user_context)):
+async def api_profile_me(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Get current user's profile (decrypted keys for UI)."""
     # Return decrypted keys for UI display (masked)
     keys = context.get_decrypted_keys()
@@ -730,13 +949,13 @@ async def api_profile_me(context = Depends(get_current_user_context)):
 
 
 @app.get("/api/profiles")
-def api_profiles_list(context = Depends(get_current_user_context)):
+def api_profiles_list(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """List profiles (admin only in future)."""
     return {"ok": True, "profiles": profile_manager.list_profiles()}
 
 
 @app.post("/speak")
-async def speak(request: Request, context = Depends(get_current_user_context)):
+async def speak(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
     data = await request.json()
     text = data.get("text", "")
     voice_id = data.get("voice", "nova")
@@ -744,7 +963,7 @@ async def speak(request: Request, context = Depends(get_current_user_context)):
         return {"ok": False, "error": "No text"}
     try:
         return await voice.synthesize(text, voice_id=voice_id)
-    except Exception as e:
+    except (OSError, ValueError, RuntimeError) as e:
         return {"ok": False, "error": str(e)}
 
 
@@ -770,7 +989,8 @@ if _DIST_DIR is not None:
 if __name__ == "__main__":
     import uvicorn
 
-    _port = int(os.environ.get("PORT", 8000))
+    _port_str = os.environ.get("PORT")
+    _port = int(_port_str) if _port_str is not None else 8000
     print("[ALES] 1:1 Claude Code Engine v7.0")
     print(f"[ALES] Tools: {len(TOOLS)} (bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write)")
     print(f"[ALES] CWD: {get_cwd()}")

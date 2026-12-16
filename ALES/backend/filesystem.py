@@ -7,7 +7,6 @@ Security: Workspace confinement to prevent path traversal attacks.
 import os
 import shutil
 from pathlib import Path
-from typing import Optional
 
 # Import session management
 try:
@@ -16,7 +15,7 @@ except ImportError:
     get_user_cwd = None
 
 
-def _get_workspace_root(session_id: Optional[str] = None) -> Path:
+def _get_workspace_root(session_id: str | None = None) -> Path:
     """Get the workspace root for a session."""
     if session_id and get_user_cwd:
         cwd = get_user_cwd(session_id)
@@ -26,7 +25,7 @@ def _get_workspace_root(session_id: Optional[str] = None) -> Path:
     return Path(os.getcwd()).resolve()
 
 
-def _safe_path(path: str, session_id: Optional[str] = None) -> Path:
+def _safe_path(path: str, session_id: str | None = None) -> Path:
     """
     Resolve and validate a file path within the workspace.
 
@@ -56,7 +55,7 @@ def _safe_path(path: str, session_id: Optional[str] = None) -> Path:
     return p
 
 
-def read_file(path: str, max_chars: int = 8000, session_id: Optional[str] = None) -> str:
+def read_file(path: str, max_chars: int = 8000, session_id: str | None = None) -> str:
     """Bir dosyayi oku"""
     try:
         p = _safe_path(path, session_id)
@@ -74,7 +73,7 @@ def read_file(path: str, max_chars: int = 8000, session_id: Optional[str] = None
         return f"[HATA] {e}"
 
 
-def write_file(path: str, content: str, overwrite: bool = False, session_id: Optional[str] = None) -> str:
+def write_file(path: str, content: str, overwrite: bool = False, session_id: str | None = None) -> str:
     """Yeni dosya olustur veya uzerine yaz"""
     try:
         p = _safe_path(path, session_id)
@@ -89,12 +88,12 @@ def write_file(path: str, content: str, overwrite: bool = False, session_id: Opt
         return f"[HATA] {e}"
 
 
-def edit_file(path: str, old_text: str, new_text: str, session_id: Optional[str] = None) -> str:
+def edit_file(path: str, old_text: str, new_text: str, session_id: str | None = None) -> str:
     """Dosyada metin degistir (find & replace)"""
     return str_replace_editor(path, old_text, new_text, session_id)
 
 
-def str_replace_editor(file_path: str, old_string: str, new_string: str, session_id: Optional[str] = None) -> str:
+def str_replace_editor(file_path: str, old_string: str, new_string: str, session_id: str | None = None) -> str:
     """Claude Code uyumlu kesin metin değiştirici (str_replace_editor).
     Belirtilen dosyada old_string'i arar ve new_string ile drop-in değiştirir.
     """
@@ -104,7 +103,7 @@ def str_replace_editor(file_path: str, old_string: str, new_string: str, session
             return f"[HATA] Dosya bulunamadi: {p}"
         content = p.read_text(encoding='utf-8', errors='replace')
         if old_string not in content:
-            return f"[HATA] Belirtilen metin (old_string) dosyada bulunamadı. Lütfen 'read_file' ile dosya içeriğini kontrol edin ve satır/boşluk eşleşmesine dikkat edin."
+            return "[HATA] Belirtilen metin (old_string) dosyada bulunamadı. Lütfen 'read_file' ile dosya içeriğini kontrol edin ve satır/boşluk eşleşmesine dikkat edin."
         count = content.count(old_string)
         if count > 1:
             return f"[UYARI] Bu metin dosyada {count} kez geçiyor. Değişikliğin tek ve kesin olması için lütfen etrafındaki birkaç satırı da ekleyerek daha fazla bağlamla çağırın."
@@ -117,7 +116,7 @@ def str_replace_editor(file_path: str, old_string: str, new_string: str, session
         return f"[HATA] {e}"
 
 
-def list_directory(path: str = ".", session_id: Optional[str] = None) -> str:
+def list_directory(path: str = ".", session_id: str | None = None) -> str:
     """Klasor icerigini listele"""
     try:
         p = _safe_path(path, session_id)
@@ -145,7 +144,7 @@ def list_directory(path: str = ".", session_id: Optional[str] = None) -> str:
         return f"[HATA] {e}"
 
 
-def create_directory(path: str, session_id: Optional[str] = None) -> str:
+def create_directory(path: str, session_id: str | None = None) -> str:
     """Yeni klasor olustur"""
     try:
         p = _safe_path(path, session_id)
@@ -157,7 +156,7 @@ def create_directory(path: str, session_id: Optional[str] = None) -> str:
         return f"[HATA] {e}"
 
 
-def delete_path(path: str, session_id: Optional[str] = None) -> str:
+def delete_path(path: str, session_id: str | None = None) -> str:
     """Dosya/klasor sil - SADECE onaydan sonra cagrilir"""
     try:
         p = _safe_path(path, session_id)
@@ -175,7 +174,7 @@ def delete_path(path: str, session_id: Optional[str] = None) -> str:
         return f"[HATA] {e}"
 
 
-def search_files(directory: str, pattern: str, session_id: Optional[str] = None) -> str:
+def search_files(directory: str, pattern: str, session_id: str | None = None) -> str:
     """Klasorde dosya adi veya icerikte arama yap"""
     try:
         p = _safe_path(directory, session_id)
@@ -202,7 +201,7 @@ def search_files(directory: str, pattern: str, session_id: Optional[str] = None)
         return f"[HATA] {e}"
 
 
-def get_file_info(path: str, session_id: Optional[str] = None) -> str:
+def get_file_info(path: str, session_id: str | None = None) -> str:
     """Dosya/klasor hakkinda bilgi"""
     try:
         p = _safe_path(path, session_id)

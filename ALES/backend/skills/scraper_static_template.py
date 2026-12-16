@@ -5,9 +5,10 @@ JS ile yuklenen icerik icin scraper_dynamic_template.py kullan.
 
 DUZENLENECEK YERLER asagida [DUZENLE] etiketiyle isaretli.
 """
+import csv
+
 import requests
 from bs4 import BeautifulSoup
-import csv
 
 # [DUZENLE] Hedef URL
 URL = "https://ornek-site.com/urunler"

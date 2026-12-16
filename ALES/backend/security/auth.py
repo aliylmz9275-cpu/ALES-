@@ -8,37 +8,42 @@ Provides:
 - Request-scoped configuration
 - User isolation
 """
-import time
-import uuid
+import logging
+import os
 import secrets
-import hashlib
-from typing import Optional, Dict, Any, List
+import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
-try:
-    import jwt
-except ImportError:
-    jwt = None
-
-from config_manager import get_appdata_dir
-from security.crypto import encrypt_data, decrypt_data, is_encrypted
-from security.passwords import hash_access_code, verify_access_code, needs_rehash, migrate_hash
-
+if TYPE_CHECKING:
+    import jwt as jwt_module
+    jwt = jwt_module
+else:
+    try:
+        import jwt as jwt_module
+    except ImportError:
+        jwt_module = None
+    jwt = jwt_module  # type: ignore[assignment]
 
 # ─── CONSTANTS ───
 # JWT secret must be at least 32 bytes (256 bits) for HS256 per RFC 7518
 # In production, set ALES_JWT_SECRET environment variable with a secure random value
-import os
+
+from security.crypto import decrypt_data, encrypt_data, is_encrypted
+from security.passwords import verify_access_code
+
 JWT_SECRET_KEY = os.getenv("ALES_JWT_SECRET", secrets.token_urlsafe(32))
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRY_HOURS = 24
 SESSION_CLEANUP_INTERVAL = 3600  # 1 hour
 
+logger = logging.getLogger(__name__)
+
 # ─── IN-MEMORY SESSION STORE ───
 # In production, use Redis or database
-_active_sessions: Dict[str, Dict[str, Any]] = {}
-_session_data: Dict[str, Dict[str, Any]] = {}  # session_id -> {user_id, cwd, todos, config, created_at, last_access}
+_active_sessions: dict[str, dict[str, Any]] = {}
+_session_data: dict[str, dict[str, Any]] = {}  # session_id -> {user_id, cwd, todos, config, created_at, last_access}
 
 
 @dataclass
@@ -48,21 +53,22 @@ class UserContext:
     session_id: str
     access_code_hash: str
     profile_name: str
-    encrypted_keys: Dict[str, str] = field(default_factory=dict)
+    encrypted_keys: dict[str, str] = field(default_factory=dict)
     cwd: str = ""
-    todos: List[Dict[str, Any]] = field(default_factory=list)
-    conversation_history: List[Dict[str, Any]] = field(default_factory=list)
+    todos: list[dict[str, Any]] = field(default_factory=list)
+    conversation_history: list[dict[str, Any]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     last_access: float = field(default_factory=time.time)
 
-    def get_decrypted_keys(self) -> Dict[str, str]:
+    def get_decrypted_keys(self) -> dict[str, str]:
         """Get decrypted API keys for this session."""
         keys = {}
         for k, v in self.encrypted_keys.items():
             if v and is_encrypted(v):
                 try:
                     keys[k] = decrypt_data(v)
-                except Exception:
+                except (ValueError, TypeError) as e:
+                    logger.debug("Failed to decrypt key %s: %s", k, e)
                     keys[k] = ""
             else:
                 keys[k] = v or ""
@@ -75,7 +81,7 @@ def generate_session_id() -> str:
 
 
 def create_session(user_id: str, access_code_hash: str, profile_name: str,
-                   encrypted_keys: Dict[str, str], cwd: str) -> str:
+                   encrypted_keys: dict[str, str], cwd: str) -> str:
     """Create a new user session."""
     session_id = generate_session_id()
     _active_sessions[session_id] = {
@@ -97,7 +103,7 @@ def create_session(user_id: str, access_code_hash: str, profile_name: str,
     return session_id
 
 
-def get_session(session_id: str) -> Optional[Dict[str, Any]]:
+def get_session(session_id: str) -> dict[str, Any] | None:
     """Get session data by ID."""
     session = _active_sessions.get(session_id)
     if session:
@@ -105,7 +111,7 @@ def get_session(session_id: str) -> Optional[Dict[str, Any]]:
     return session
 
 
-def get_session_data(session_id: str) -> Optional[Dict[str, Any]]:
+def get_session_data(session_id: str) -> dict[str, Any] | None:
     """Get extended session data (cwd, todos, etc.)."""
     data = _session_data.get(session_id)
     if data:
@@ -113,7 +119,7 @@ def get_session_data(session_id: str) -> Optional[Dict[str, Any]]:
     return data
 
 
-def update_session_data(session_id: str, updates: Dict[str, Any]) -> bool:
+def update_session_data(session_id: str, updates: dict[str, Any]) -> bool:
     """Update session data."""
     if session_id in _session_data:
         _session_data[session_id].update(updates)
@@ -146,7 +152,7 @@ def cleanup_expired_sessions(max_age: int = 86400) -> int:
     return len(expired)
 
 
-def get_user_sessions(user_id: str) -> List[str]:
+def get_user_sessions(user_id: str) -> list[str]:
     """Get all session IDs for a user."""
     return [
         sid for sid, sess in _active_sessions.items()
@@ -155,22 +161,22 @@ def get_user_sessions(user_id: str) -> List[str]:
 
 
 # ─── JWT TOKEN HANDLING ───
-def create_access_token(user_id: str, session_id: str, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(user_id: str, session_id: str, expires_delta: timedelta | None = None) -> str:
     """Create a JWT access token."""
     if jwt is None:
         raise RuntimeError("PyJWT not installed. Run: pip install PyJWT")
 
-    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(hours=JWT_EXPIRY_HOURS))
+    expire = datetime.now(UTC) + (expires_delta or timedelta(hours=JWT_EXPIRY_HOURS))
     payload = {
         "sub": user_id,
         "sid": session_id,
         "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "iat": datetime.now(UTC),
     }
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
-def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+def decode_access_token(token: str) -> dict[str, Any] | None:
     """Decode and validate a JWT access token."""
     if jwt is None:
         return None
@@ -179,7 +185,8 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         return payload
     except jwt.ExpiredSignatureError:
         return None
-    except jwt.InvalidTokenError:
+    except jwt.InvalidTokenError as e:
+        logger.debug("Invalid JWT token: %s", e)
         return None
 
 
@@ -192,7 +199,7 @@ def check_profile_ownership(session_id: str, access_code: str) -> bool:
     return verify_access_code(access_code, session.get("access_code_hash", ""))
 
 
-def get_user_context(session_id: str) -> Optional[UserContext]:
+def get_user_context(session_id: str) -> UserContext | None:
     """Get a UserContext for the given session."""
     session = get_session(session_id)
     data = get_session_data(session_id)
@@ -230,18 +237,18 @@ def get_user_cwd(session_id: str) -> str:
     return session.get("cwd", "") if session else ""
 
 
-def set_user_todos(session_id: str, todos: List[Dict[str, Any]]) -> bool:
+def set_user_todos(session_id: str, todos: list[dict[str, Any]]) -> bool:
     """Update user's todo list."""
     return update_session_data(session_id, {"todos": todos})
 
 
-def get_user_todos(session_id: str) -> List[Dict[str, Any]]:
+def get_user_todos(session_id: str) -> list[dict[str, Any]]:
     """Get user's todo list."""
     data = get_session_data(session_id)
     return data.get("todos", []) if data else []
 
 
-def add_conversation_message(session_id: str, message: Dict[str, Any]) -> bool:
+def add_conversation_message(session_id: str, message: dict[str, Any]) -> bool:
     """Add a message to user's conversation history."""
     data = get_session_data(session_id)
     if not data:
@@ -254,7 +261,7 @@ def add_conversation_message(session_id: str, message: Dict[str, Any]) -> bool:
     return update_session_data(session_id, {"conversation_history": history})
 
 
-def get_conversation_history(session_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+def get_conversation_history(session_id: str, limit: int = 20) -> list[dict[str, Any]]:
     """Get user's conversation history."""
     data = get_session_data(session_id)
     if not data:
@@ -264,7 +271,7 @@ def get_conversation_history(session_id: str, limit: int = 20) -> List[Dict[str,
 
 
 # ─── API KEY MANAGEMENT ───
-def encrypt_user_keys(keys: Dict[str, str]) -> Dict[str, str]:
+def encrypt_user_keys(keys: dict[str, str]) -> dict[str, str]:
     """Encrypt all API keys for storage."""
     encrypted = {}
     for k, v in keys.items():
@@ -275,21 +282,22 @@ def encrypt_user_keys(keys: Dict[str, str]) -> Dict[str, str]:
     return encrypted
 
 
-def decrypt_user_keys(encrypted_keys: Dict[str, str]) -> Dict[str, str]:
+def decrypt_user_keys(encrypted_keys: dict[str, str]) -> dict[str, str]:
     """Decrypt all API keys for use."""
     decrypted = {}
     for k, v in encrypted_keys.items():
         if v and is_encrypted(v):
             try:
                 decrypted[k] = decrypt_data(v)
-            except Exception:
+            except (ValueError, TypeError) as e:
+                logger.debug("Failed to decrypt key %s: %s", k, e)
                 decrypted[k] = ""
         else:
             decrypted[k] = v or ""
     return decrypted
 
 
-def get_effective_keys(session_id: str) -> Dict[str, str]:
+def get_effective_keys(session_id: str) -> dict[str, str]:
     """Get effective API keys for a session (from profile + config override)."""
     context = get_user_context(session_id)
     if not context:

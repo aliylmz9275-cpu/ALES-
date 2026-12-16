@@ -14,10 +14,9 @@ PDF belgeleri oluşturur.
 
 import os
 import re
-import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any
 
 try:
     from config_manager import get_appdata_dir
@@ -51,22 +50,26 @@ def _clean_text_for_pdf(text: str) -> str:
     return t
 
 
-def generate_pdf(title: str, content: str, author: str = "ALES AI Assistant") -> Dict[str, Any]:
+def generate_pdf(title: str, content: str, author: str = "ALES AI Assistant") -> dict[str, Any]:
     """
     Markdown / metin içeriğinden gerçek bir PDF dosyası üretir.
     Döner: {"ok": True, "filename": str, "url": str, "path": str, "size_bytes": int}
     """
     try:
-        from reportlab.lib.pagesizes import letter, A4
         from reportlab.lib import colors
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.enums import TA_JUSTIFY
-        from reportlab.platypus import (
-            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Preformatted
-        )
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
         from reportlab.pdfgen import canvas
+        from reportlab.platypus import (
+            HRFlowable,
+            Paragraph,
+            Preformatted,
+            SimpleDocTemplate,
+            Spacer,
+        )
     except ImportError as e:
         return {
             "ok": False,
@@ -314,7 +317,7 @@ def generate_pdf(title: str, content: str, author: str = "ALES AI Assistant") ->
                 num_text = _clean_text_for_pdf(num_text)
                 num_text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", num_text)
                 story.append(Paragraph(f"{num_prefix}. {num_text}", bullet_style))
-            elif trimmed.startswith("---") or trimmed.startswith("***"):
+            elif trimmed.startswith(("---", "***")):
                 story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#E2E8F0"), spaceAfter=8))
             else:
                 p_text = _clean_text_for_pdf(trimmed)
@@ -354,11 +357,11 @@ def generate_pdf(title: str, content: str, author: str = "ALES AI Assistant") ->
         print(f"[DOCUMENT_GENERATOR] PDF üretme hatası: {e}")
         return {
             "ok": False,
-            "error": f"PDF oluşturulamadı: {str(e)}"
+            "error": f"PDF oluşturulamadı: {e!s}"
         }
 
 
-def get_pdf_path(filename: str) -> Optional[Path]:
+def get_pdf_path(filename: str) -> Path | None:
     """Güvenli şekilde oluşturulan PDF dosya yolunu döner (Path traversal korumalı)."""
     clean_name = os.path.basename(filename)
     target = STATIC_PDFS_DIR / clean_name

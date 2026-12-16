@@ -1,11 +1,11 @@
 """
 Tests for profile manager - encryption, hashing, migration.
 """
-import pytest
-import sqlite3
 import os
-import tempfile
+import sqlite3
 from pathlib import Path
+
+import pytest
 
 
 class TestProfileManager:
@@ -23,7 +23,7 @@ class TestProfileManager:
         # Cleanup handled by temp_db_path fixture
 
     def test_save_load_profile_encrypts_keys(self, sample_keys):
-        from profile_manager import save_profile, load_profile
+        from profile_manager import load_profile, save_profile
 
         code = "test-access-code-123"
         result = save_profile(code, "Test Profile", sample_keys)
@@ -124,7 +124,7 @@ class TestProfileManager:
         assert "bulunamadı" in result["error"] or "not found" in result["error"].lower()
 
     def test_empty_access_code_rejected(self):
-        from profile_manager import save_profile, load_profile
+        from profile_manager import load_profile, save_profile
 
         result = save_profile("", "Test", {})
         assert not result["ok"]
@@ -133,7 +133,7 @@ class TestProfileManager:
         assert not result["ok"]
 
     def test_list_profiles_excludes_keys(self, sample_keys):
-        from profile_manager import save_profile, list_profiles
+        from profile_manager import list_profiles, save_profile
 
         save_profile("list-test-1", "Profile 1", sample_keys)
         save_profile("list-test-2", "Profile 2", sample_keys)
@@ -149,7 +149,7 @@ class TestProfileManager:
             assert "access_code" in p or "has_hash" in p
 
     def test_delete_profile(self, sample_keys):
-        from profile_manager import save_profile, delete_profile, load_profile
+        from profile_manager import delete_profile, load_profile, save_profile
 
         code = "delete-test"
         save_profile(code, "To Delete", sample_keys)
@@ -172,7 +172,7 @@ class TestProfileManager:
 
     def test_special_characters_in_keys(self):
         """Test keys with special characters."""
-        from profile_manager import save_profile, load_profile
+        from profile_manager import load_profile, save_profile
 
         special_keys = {
             "groq_key": "sk-groq-\"quotes\"-and-'singles'-and-\\backslashes",
@@ -216,7 +216,7 @@ class TestProfileEncryptionEdgeCases:
         assert is_encrypted(row[1])
 
     def test_very_long_key(self):
-        from profile_manager import save_profile, load_profile
+        from profile_manager import load_profile, save_profile
 
         long_key = "x" * 5000  # Very long key
         code = "long-key-test"
@@ -229,7 +229,8 @@ class TestProfileEncryptionEdgeCases:
     def test_concurrent_access(self):
         """Test multiple operations don't interfere."""
         import threading
-        from profile_manager import save_profile, load_profile
+
+        from profile_manager import load_profile, save_profile
 
         results = []
 
