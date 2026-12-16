@@ -358,83 +358,115 @@ def task(description: str, prompt: str, session_id: str | None = None) -> str:
     - Returns only a compact summary — context is NOT leaked to the main agent
     - Uses the same permission system (permission requests bubble up)
     """
-    try:
-        import os as _os
+    import asyncio
 
-        from openai import OpenAI
+    async def _run_sub_agent():
+        try:
+            import os as _os
 
-        # Get API keys from session (if available) or fallback to env
-        if session_id:
-            from security.auth import get_effective_keys
-            keys = get_effective_keys(session_id)
-        else:
-            keys = {k: v for k, v in _os.environ.items() if k.endswith("_KEY")}
+            from openai import AsyncOpenAI
+            from config_manager import get_key
 
-        providers = []
-        if k := keys.get("groq_key") or _os.environ.get("GROQ_API_KEY"):
-            providers.append(("groq", OpenAI(api_key=k, base_url="https://api.groq.com/openai/v1"), "moonshotai/kimi-k2-instruct"))
-        if k := keys.get("gemini_key") or _os.environ.get("GEMINI_API_KEY"):
-            providers.append(("gemini", OpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"), "gemini-2.0-flash"))
-        if k := keys.get("openrouter_key") or _os.environ.get("OPENROUTER_API_KEY"):
-            providers.append(("openrouter", OpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"), "qwen/qwen3-72b"))
+            # Get API keys from session (if available) or fallback to config/env
+            # Use get_key() which checks session, config.json, and environment
+            def get_provider_key(provider: str) -> str | None:
+                if session_id:
+                    from security.auth import get_effective_keys
+                    keys = get_effective_keys(session_id)
+                    key = keys.get(f"{provider}_key")
+                    if key:
+                        return key
+                # Fallback to config_manager.get_key which checks config.json and env
+                return get_key(f"{provider}_key")
 
-        if not providers:
-            return "[TASK ERROR] No API key available for sub-agent."
+            providers = []
+            if k := get_provider_key("groq"):
+                providers.append(("groq", AsyncOpenAI(api_key=k, base_url="https://api.groq.com/openai/v1"), "moonshotai/kimi-k2-instruct"))
+            if k := get_provider_key("cerebras"):
+                providers.append(("cerebras", AsyncOpenAI(api_key=k, base_url="https://api.cerebras.ai/v1"), "llama3.1-8b"))
+            if k := get_provider_key("gemini"):
+                providers.append(("gemini", AsyncOpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"), "gemini-2.0-flash"))
+            if k := get_provider_key("openrouter"):
+                providers.append(("openrouter", AsyncOpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"), "qwen/qwen3-72b"))
+            if k := get_provider_key("nvidia"):
+                providers.append(("nvidia", AsyncOpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"), "nvidia/llama-3.1-nemotron-70b-instruct"))
+            if k := get_provider_key("sambanova"):
+                providers.append(("sambanova", AsyncOpenAI(api_key=k, base_url="https://api.sambanova.ai/v1"), "Meta-Llama-3.1-70B-Instruct"))
+            if k := get_provider_key("openai"):
+                providers.append(("openai", AsyncOpenAI(api_key=k), "gpt-4o-mini"))
 
-        _, client, model = providers[0]
+            if not providers:
+                return "[TASK ERROR] No API key available for sub-agent."
 
-        # Sub-agent has only file + search tools, no task/todo
-        # Note: We pass session_id to all tools for workspace confinement
-        sub_tools = [
-            t for t in TOOLS
-            if t["function"]["name"] not in ("task", "todo_write")
-        ]
+            _, client, model = providers[0]
 
-        sub_messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a focused sub-agent. Your job: complete the given task using the tools provided. "
-                    "Return a concise summary of ONLY your findings/results. No explanations. Be dense and factual."
+            # Sub-agent has only file + search tools, no task/todo
+            # Note: We pass session_id to all tools for workspace confinement
+            sub_tools = [
+                t for t in TOOLS
+                if t["function"]["name"] not in ("task", "todo_write")
+            ]
+
+            sub_messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a focused sub-agent. Your job: complete the given task using the tools provided. "
+                        "Return a concise summary of ONLY your findings/results. No explanations. Be dense and factual."
+                    )
+                },
+                {"role": "user", "content": f"Task: {description}\n\nInstructions: {prompt}"}
+            ]
+
+            for _ in range(8):  # sub-agent max 8 turns
+                resp = await client.chat.completions.create(
+                    model=model, messages=sub_messages,
+                    tools=sub_tools, tool_choice="auto", max_tokens=2048, temperature=0.1
                 )
-            },
-            {"role": "user", "content": f"Task: {description}\n\nInstructions: {prompt}"}
-        ]
+                msg = resp.choices[0].message
+                if not msg.tool_calls:
+                    return f"[SUBTASK RESULT: {description}]\n{msg.content or '(no result)'}"
 
-        for _ in range(8):  # sub-agent max 8 turns
-            resp = client.chat.completions.create(
-                model=model, messages=sub_messages,
-                tools=sub_tools, tool_choice="auto", max_tokens=2048, temperature=0.1
-            )
-            msg = resp.choices[0].message
-            if not msg.tool_calls:
-                return f"[SUBTASK RESULT: {description}]\n{msg.content or '(no result)'}"
+                sub_messages.append({
+                    "role": "assistant",
+                    "content": msg.content or "",
+                    "tool_calls": [
+                        {"id": tc.id, "type": "function",
+                         "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                        for tc in msg.tool_calls
+                    ]
+                })
+                for tc in msg.tool_calls:
+                    fn_name = tc.function.name
+                    try:
+                        fn_args = json.loads(tc.function.arguments)
+                    except json.JSONDecodeError:
+                        fn_args = {}
 
-            sub_messages.append({
-                "role": "assistant",
-                "content": msg.content or "",
-                "tool_calls": [
-                    {"id": tc.id, "type": "function",
-                     "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in msg.tool_calls
-                ]
-            })
-            for tc in msg.tool_calls:
-                fn_name = tc.function.name
-                try:
-                    fn_args = json.loads(tc.function.arguments)
-                except json.JSONDecodeError:
-                    fn_args = {}
+                    # Pass session_id to sub-agent tools for workspace confinement
+                    fn_args["session_id"] = session_id
 
-                # Pass session_id to sub-agent tools for workspace confinement
-                fn_args["session_id"] = session_id
+                    result = execute_tool(fn_name, fn_args)
+                    sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": result[:3000]})
 
-                result = execute_tool(fn_name, fn_args)
-                sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": result[:3000]})
+            return f"[SUBTASK RESULT: {description}]\n(Sub-agent hit max turns. Last context captured.)"
+        except (OSError, ValueError, AttributeError, ImportError, json.JSONDecodeError) as e:
+            return f"[TASK ERROR] {e}\n{traceback.format_exc()[:500]}"
 
-        return f"[SUBTASK RESULT: {description}]\n(Sub-agent hit max turns. Last context captured.)"
-    except (OSError, ValueError, AttributeError, ImportError, json.JSONDecodeError) as e:
-        return f"[TASK ERROR] {e}\n{traceback.format_exc()[:500]}"
+    # Run the async sub-agent in a new event loop (for sync context)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        # If we're already in an event loop, run in a thread pool
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(lambda: asyncio.run(_run_sub_agent()))
+            return future.result(timeout=300)
+    else:
+        return asyncio.run(_run_sub_agent())
 
 
 # ─── TOOL 8: todo_write (SESSION-AWARE) ──────────────────────────────

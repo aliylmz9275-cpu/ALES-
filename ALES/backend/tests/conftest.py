@@ -9,6 +9,7 @@ import pytest
 # Set test environment before importing app modules
 os.environ["ALES_TEST_MODE"] = "1"
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-testing-only-32chars"
+os.environ["ALES_ACCESS_KEY"] = "test-access-key-for-testing-only"
 
 # Use temporary database for tests
 @pytest.fixture(scope="session", autouse=True)

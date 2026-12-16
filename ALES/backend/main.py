@@ -97,6 +97,11 @@ from security.middleware import (
     get_current_session,
     get_current_user_context,
 )
+from security.permissions import (
+    check_command_permission,
+    check_file_write_permission,
+    check_subagent_permission,
+)
 from session_store import (
     list_persisted_sessions,
     register_auto_save_hook,
@@ -109,7 +114,18 @@ from tool_router import TOOLS, execute_tool, get_cwd, get_todos
 register_auto_save_hook()
 
 # ─── APP ───────────────────────────────────────────────────────────
-app = FastAPI(title="ALES", version="7.0")
+app = FastAPI(title="ALES", version="8.0")
+
+# Security: Require ALES_ACCESS_KEY for binding to 0.0.0.0
+_access_key = os.getenv("ALES_ACCESS_KEY")
+if _access_key is None:
+    # Check if we're binding to all interfaces
+    _host = os.getenv("HOST", "127.0.0.1")
+    if _host in ("0.0.0.0", "::"):
+        print("[FATAL] ALES_ACCESS_KEY environment variable is required when binding to 0.0.0.0")
+        print("[FATAL] Set ALES_ACCESS_KEY to a secure random value, or bind to 127.0.0.1 only")
+        sys.exit(1)
+    print("[WARN] ALES_ACCESS_KEY not set - only local connections allowed")
 
 # Security middleware (order matters: outermost first)
 app.add_middleware(SecurityHeadersMiddleware)
@@ -117,11 +133,32 @@ app.add_middleware(RequestValidationMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(AuthMiddleware)
 
-# CORS - restrict in production
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# CORS - restrict to configured origins
+_cors_origins = os.getenv("ALES_CORS_ORIGINS", "http://localhost:5173,http://localhost:8000").split(",")
+app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
 MAX_AGENT_TURNS = 15
 EXECUTOR = ThreadPoolExecutor(max_workers=4)
+
+# ─── PER-CONNECTION STATE ────────────────────────────────────────────
+class ConnectionState:
+    """Per-connection state to replace module globals."""
+
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        self.conversation_history: list = []
+        self.permission_requests: dict = {}
+        self.permission_results: dict = {}
+        self.agent_task: asyncio.Task | None = None
+        self.cancel_flag = False
+        self.cwd: str = ""
+        self.todos: list = []
+
+    def cleanup(self):
+        """Clean up resources."""
+        if self.agent_task and not self.agent_task.done():
+            self.agent_task.cancel()
+
 
 # ─── PROJECT MEMORY (ALES.md) ──────────────────────────────────────
 def load_ales_md(cwd: str | None = None) -> str:
@@ -141,32 +178,10 @@ def load_ales_md(cwd: str | None = None) -> str:
 
 
 # ─── PERMISSION SYSTEM (Deny-First) ───────────────────────────────
-_PERMISSIONS_FILE = Path(__file__).parent / "permissions.json"
-_permissions_cache = None
+# Now using security.permissions module for robust shell parsing
+# Legacy is_destructive kept for backward compatibility
 
-
-def _load_permissions() -> dict:
-    global _permissions_cache
-    if _permissions_cache is not None:
-        return _permissions_cache
-    try:
-        _permissions_cache = json.loads(_PERMISSIONS_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        _permissions_cache = {"destructive_patterns": [], "always_allow": []}
-    return _permissions_cache
-
-
-def is_destructive(command: str) -> bool:
-    perms = _load_permissions()
-    cmd_lower = command.lower().strip()
-    for safe in perms.get("always_allow", []):
-        if cmd_lower.startswith(safe.lower()):
-            return False
-    for pattern in perms.get("destructive_patterns", []):
-        if pattern.lower() in cmd_lower:
-            return True
-    return False
-
+from security.permissions import is_destructive
 
 _permission_requests: dict = {}
 _permission_results: dict = {}
@@ -201,7 +216,7 @@ async def auto_compact(messages: list, client_info: tuple) -> list:
         {"role": "user", "content": json.dumps(conversation[-20:], ensure_ascii=False)[:6000]},
     ]
     try:
-        resp = client.chat.completions.create(model=model, messages=summary_prompt, max_tokens=1024)
+        resp = await client.chat.completions.create(model=model, messages=summary_prompt, max_tokens=1024)
         summary = resp.choices[0].message.content
     except (AttributeError, IndexError, OSError):
         summary = None
@@ -220,8 +235,9 @@ def get_clients(session_id: str | None = None) -> list:
 
     If session_id provided, use session-specific keys.
     Otherwise fall back to global config (for backward compatibility).
+    Uses AsyncOpenAI for non-blocking calls.
     """
-    from openai import OpenAI
+    from openai import AsyncOpenAI
 
     # Get effective keys (session + config override)
     if session_id:
@@ -233,43 +249,43 @@ def get_clients(session_id: str | None = None) -> list:
 
     clients = []
     if k := keys.get("groq_key"):
-        groq_client = OpenAI(api_key=k, base_url="https://api.groq.com/openai/v1")
+        groq_client = AsyncOpenAI(api_key=k, base_url="https://api.groq.com/openai/v1")
         clients.append(("groq", groq_client, "moonshotai/kimi-k2-instruct"))
         clients.append(("groq", groq_client, "openai/gpt-oss-120b"))
     if k := keys.get("gemini_key"):
         clients.append((
             "gemini",
-            OpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"),
+            AsyncOpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"),
             "gemini-2.0-flash",
         ))
     if k := keys.get("openrouter_key"):
         clients.append((
             "openrouter",
-            OpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"),
+            AsyncOpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"),
             "qwen/qwen3-72b",
         ))
     if k := keys.get("nvidia_key"):
         clients.append((
             "nvidia",
-            OpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"),
+            AsyncOpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"),
             "nvidia/llama-3.1-nemotron-70b-instruct",
         ))
     if k := keys.get("cerebras_key"):
         clients.append((
             "cerebras",
-            OpenAI(api_key=k, base_url="https://api.cerebras.ai/v1"),
+            AsyncOpenAI(api_key=k, base_url="https://api.cerebras.ai/v1"),
             "llama3.1-8b",
         ))
     if k := keys.get("sambanova_key"):
         clients.append((
             "sambanova",
-            OpenAI(api_key=k, base_url="https://api.sambanova.ai/v1"),
+            AsyncOpenAI(api_key=k, base_url="https://api.sambanova.ai/v1"),
             "Meta-Llama-3.1-70B-Instruct",
         ))
     if k := keys.get("openai_key"):
         clients.append((
             "openai",
-            OpenAI(api_key=k),
+            AsyncOpenAI(api_key=k),
             "gpt-4o-mini",
         ))
     return clients
@@ -389,7 +405,7 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
 
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
     """
     Strict 15-iteration ReAct loop.
 
@@ -450,8 +466,8 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
 
         try:
-            # Streaming LLM response
-            stream = client.chat.completions.create(
+            # Streaming LLM response (async with AsyncOpenAI)
+            stream = await client.chat.completions.create(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
@@ -469,7 +485,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                     prev_label = f"{provider}:{model}"
                     client_idx += 1
                     provider, client, default_model = clients[client_idx]
-                    model = cfg.get("model") or default_model
+                    # Use the provider's default model, not the global config model
+                    # (config model may be for a different provider)
+                    model = default_model
                     yield {
                         "type": "status",
                         "content": f"⚠️ {prev_label} hata verdi, {provider}:{model} deneniyor...",
@@ -543,28 +561,84 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 if not hook_result.allowed:
                     observation = f"Observation: Hook denied tool: {hook_result.message or 'Not allowed'}"
                     yield {"type": "tool_denied", "tool": fn_name, "reason": hook_result.message}
-                else:
-                    # Use modified args if hook provided them
-                    if hook_result.modified_args:
-                        fn_args = hook_result.modified_args
+                    # Append tool result for denied tool
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": observation[:5000],
+                    })
+                    continue
 
-                    # ── PERMISSION GATE (bash only, deny-first) ──────────
-                    if fn_name in ("bash", "run_bash") and is_destructive(fn_args.get("command", "")):
+                # Use modified args if hook provided them
+                if hook_result.modified_args:
+                    fn_args = hook_result.modified_args
+
+                # Track if tool was executed to ensure observation is set
+                tool_executed = False
+                observation = ""
+
+                try:
+                    # ── PERMISSION GATE (deny-first, all tools) ──────────
+                    # Check command permission for bash
+                    if fn_name in ("bash", "run_bash"):
                         cmd = fn_args.get("command", "")
-                        yield {"type": "permission_request", "command": cmd, "tool_call_id": tool_call.id}
-                        req_id = tool_call.id
-                        _permission_requests[req_id] = asyncio.Event()
-                        _permission_results[req_id] = None
-                        try:
-                            await asyncio.wait_for(_permission_requests[req_id].wait(), timeout=120)
-                        except TimeoutError:
-                            _permission_results[req_id] = False
-                        allowed = _permission_results.pop(req_id, False)
-                        _permission_requests.pop(req_id, None)
-
+                        allowed, reason = check_command_permission(cmd, session_id)
                         if not allowed:
-                            observation = "Observation: Kullanıcı bu komutu reddetti. Farklı bir yaklaşım dene."
-                            yield {"type": "tool_denied", "tool": fn_name, "command": cmd}
+                            # Request user permission for potentially destructive commands
+                            yield {"type": "permission_request", "command": cmd, "tool_call_id": tool_call.id, "reason": reason}
+                            req_id = tool_call.id
+                            # Use per-connection state if available, fall back to globals
+                            if conn_state:
+                                conn_state.permission_requests[req_id] = asyncio.Event()
+                                conn_state.permission_results[req_id] = None
+                                try:
+                                    await asyncio.wait_for(conn_state.permission_requests[req_id].wait(), timeout=120)
+                                except TimeoutError:
+                                    conn_state.permission_results[req_id] = False
+                                allowed = conn_state.permission_results.pop(req_id, False)
+                                conn_state.permission_requests.pop(req_id, None)
+                            else:
+                                _permission_requests[req_id] = asyncio.Event()
+                                _permission_results[req_id] = None
+                                try:
+                                    await asyncio.wait_for(_permission_requests[req_id].wait(), timeout=120)
+                                except TimeoutError:
+                                    _permission_results[req_id] = False
+                                allowed = _permission_results.pop(req_id, False)
+                                _permission_requests.pop(req_id, None)
+
+                            if not allowed:
+                                observation = "Observation: Kullanıcı bu komutu reddetti. Farklı bir yaklaşım dene."
+                                yield {"type": "tool_denied", "tool": fn_name, "command": cmd, "reason": reason}
+                            else:
+                                yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
+                                raw_out = await asyncio.get_event_loop().run_in_executor(
+                                    EXECUTOR, execute_tool, fn_name, fn_args
+                                )
+                                # HOOK: post_tool
+                                raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
+                                observation = f"Observation:\n{raw_out}"
+                                yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                                tool_executed = True
+                        else:
+                            # Command is allowed, execute directly
+                            yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
+                            raw_out = await asyncio.get_event_loop().run_in_executor(
+                                EXECUTOR, execute_tool, fn_name, fn_args
+                            )
+                            # HOOK: post_tool
+                            raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
+                            observation = f"Observation:\n{raw_out}"
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            tool_executed = True
+
+                    # Check file write permission for write_file and edit_file
+                    elif fn_name in ("write_file", "edit_file"):
+                        path = fn_args.get("path") or fn_args.get("file_path", "")
+                        allowed, reason = check_file_write_permission(path, session_id)
+                        if not allowed:
+                            observation = f"Observation: Permission denied: {reason}"
+                            yield {"type": "tool_denied", "tool": fn_name, "reason": reason}
                         else:
                             yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
                             raw_out = await asyncio.get_event_loop().run_in_executor(
@@ -574,8 +648,27 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                             observation = f"Observation:\n{raw_out}"
                             yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            tool_executed = True
 
-                    # ── TODO_WRITE: also broadcast todos to UI ────────────
+                    # Check sub-agent permission for task tool
+                    elif fn_name == "task":
+                        # Sub-agent will use its own tools, check if they're allowed
+                        allowed, reason = check_subagent_permission("task")
+                        if not allowed:
+                            observation = f"Observation: Permission denied: {reason}"
+                            yield {"type": "tool_denied", "tool": fn_name, "reason": reason}
+                        else:
+                            yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
+                            raw_out = await asyncio.get_event_loop().run_in_executor(
+                                EXECUTOR, execute_tool, fn_name, fn_args
+                            )
+                            # HOOK: post_tool
+                            raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
+                            observation = f"Observation:\n{raw_out}"
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            tool_executed = True
+
+                    # TODO_WRITE: also broadcast todos to UI
                     elif fn_name == "todo_write":
                         yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
                         raw_out = await asyncio.get_event_loop().run_in_executor(
@@ -585,13 +678,14 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                         observation = f"Observation:\n{raw_out}"
                         yield {"type": "tool_result", "tool": fn_name, "result": raw_out}
+                        tool_executed = True
                         # Broadcast updated todos to frontend
                         if session_id:
                             yield {"type": "todos", "items": get_user_todos(session_id)}
                         else:
                             yield {"type": "todos", "items": get_todos()}
 
-                    # ── ALL OTHER TOOLS ───────────────────────────────────
+                    # ALL OTHER TOOLS (read_file, grep_search, glob_search, git_*, web_*)
                     else:
                         yield {"type": "tool_call", "tool": fn_name, "args": fn_args}
                         raw_out = await asyncio.get_event_loop().run_in_executor(
@@ -601,13 +695,21 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                         observation = f"Observation:\n{raw_out}"
                         yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                        tool_executed = True
 
-                # Append tool result as observation
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": observation[:5000],
-                })
+                except Exception as e:
+                    # If tool execution fails, create error observation
+                    observation = f"Observation: Tool execution failed: {e}"
+                    yield {"type": "tool_error", "tool": fn_name, "error": str(e)}
+                    tool_executed = True
+
+                # Always append tool result as observation (even on error)
+                if tool_executed or observation:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": observation[:5000] if observation else "Tool execution failed",
+                    })
 
             # HOOK: post_turn
             await hooks.run_post_turn(session_id or "", turn, messages, None)
@@ -632,8 +734,6 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
 
 # ─── WEBSOCKET ENDPOINT ──────────────────────────────────────────
-_conversations: dict = {}
-
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
@@ -650,18 +750,40 @@ async def websocket_endpoint(ws: WebSocket):
         await ws.close(code=4001)
         return
 
-    conn_id = id(ws)
-    _conversations[conn_id] = []
+    # Create per-connection state
+    conn_state = ConnectionState(authenticated_session_id)
 
     # Load conversation history from session
     history = get_conversation_history(authenticated_session_id, limit=30)
     if history:
-        _conversations[conn_id] = history
+        conn_state.conversation_history = history
 
     # Get user context for this session
     context = get_user_context(authenticated_session_id)
     if context:
-        set_user_cwd(authenticated_session_id, context.cwd or get_cwd())
+        conn_state.cwd = context.cwd or get_cwd()
+        set_user_cwd(authenticated_session_id, conn_state.cwd)
+
+    async def run_agent_task(user_msg: str):
+        """Run agent and send events to WebSocket."""
+        conn_state.cancel_flag = False
+        try:
+            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
+                if conn_state.cancel_flag:
+                    await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
+                    break
+                await ws.send_json(event)
+                if event["type"] == "response":
+                    conn_state.conversation_history.append({"role": "assistant", "content": event["content"]})
+                    add_conversation_message(authenticated_session_id, {"role": "assistant", "content": event["content"]})
+                    # Trim history
+                    if len(conn_state.conversation_history) > 60:
+                        conn_state.conversation_history = conn_state.conversation_history[-40:]
+        except asyncio.CancelledError:
+            await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled"})
+            raise
+        except (OSError, RuntimeError, ValueError) as e:
+            await ws.send_json({"type": "error", "content": f"Agent error: {e}"})
 
     try:
         while True:
@@ -673,36 +795,51 @@ async def websocket_endpoint(ws: WebSocket):
                 if not user_msg.strip():
                     continue
 
-                # Add to conversation history
-                _conversations[conn_id].append({"role": "user", "content": user_msg})
+                # Cancel any running agent
+                if conn_state.agent_task and not conn_state.agent_task.done():
+                    conn_state.cancel_flag = True
+                    conn_state.agent_task.cancel()
+                    try:
+                        await conn_state.agent_task
+                    except asyncio.CancelledError:
+                        pass
+
+                # Add to conversation history (run_agent will also add it, but we persist to DB here)
                 add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg})
 
-                async for event in run_agent(user_msg, ws, _conversations[conn_id], authenticated_session_id):
-                    await ws.send_json(event)
-                    if event["type"] == "response":
-                        _conversations[conn_id].append({"role": "assistant", "content": event["content"]})
-                        add_conversation_message(authenticated_session_id, {"role": "assistant", "content": event["content"]})
-                        # Trim history
-                        if len(_conversations[conn_id]) > 60:
-                            _conversations[conn_id] = _conversations[conn_id][-40:]
+                # Run agent as background task
+                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg))
 
             elif msg_type == "permission_response":
                 req_id = data.get("tool_call_id")
                 allowed = data.get("allowed", False)
-                if req_id in _permission_requests:
-                    _permission_results[req_id] = allowed
-                    _permission_requests[req_id].set()
+                if req_id in conn_state.permission_requests:
+                    conn_state.permission_results[req_id] = allowed
+                    conn_state.permission_requests[req_id].set()
+
+            elif msg_type == "cancel":
+                # Stop button: cancel running agent
+                if conn_state.agent_task and not conn_state.agent_task.done():
+                    conn_state.cancel_flag = True
+                    conn_state.agent_task.cancel()
+                    try:
+                        await conn_state.agent_task
+                    except asyncio.CancelledError:
+                        pass
+                    await ws.send_json({"type": "status", "content": "⏹️ Agent stopped by user"})
+                else:
+                    await ws.send_json({"type": "status", "content": "No agent running to cancel"})
 
             elif msg_type == "clear":
-                _conversations[conn_id] = []
+                conn_state.conversation_history = []
                 await ws.send_json({"type": "status", "content": "Konuşma temizlendi."})
                 await ws.send_json({"type": "todos", "items": []})
 
     except WebSocketDisconnect:
-        _conversations.pop(conn_id, None)
+        conn_state.cleanup()
     except (OSError, RuntimeError, ValueError) as e:
         print(f"[WS ERROR] {e}")
-        _conversations.pop(conn_id, None)
+        conn_state.cleanup()
 
 
 from security.auth import UserContext
@@ -714,12 +851,12 @@ async def status(context: Annotated[UserContext, Depends(get_current_user_contex
     provider, client = get_client(context.session_id)
     return {
         "status": "running",
-        "version": "7.0",
+        "version": "8.0",
         "provider": provider,
         "has_key": client is not None,
         "cwd": context.cwd,
         "tools": len(TOOLS),
-        "architecture": "Claude Code 1:1 (8 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write)",
+        "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
 
 
@@ -736,15 +873,44 @@ async def get_config(context: Annotated[UserContext, Depends(get_current_user_co
     return masked
 
 
+# ─── CONFIG FIELD WHITELIST ──────────────────────────────────────────
+# Only these fields can be set via POST /config to prevent mass-assignment attacks
+ALLOWED_CONFIG_FIELDS = {
+    # Model configuration
+    "model", "models", "timeouts", "max_out",
+    # Mode configuration
+    "mode", "modes",
+    # Provider API keys (these are stored per-session, not in global config)
+    "groq_key", "cerebras_key", "gemini_key", "sambanova_key", "openrouter_key", "nvidia_key", "elevenlabs_key", "openai_key",
+    # Council configuration
+    "council",
+    # Big ALES configuration
+    "big_ales",
+    # System prompts
+    "system_prompts",
+    # Working directory
+    "cwd",
+    # Other safe fields
+    "version", "architecture",
+}
+
 @app.post("/config")
 async def set_config(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
     data = await request.json()
+    # Validate and filter config fields against whitelist
+    filtered_config = {}
+    for key, value in data.items():
+        if key in ALLOWED_CONFIG_FIELDS:
+            filtered_config[key] = value
+        else:
+            # Log rejected field for debugging
+            print(f"[CONFIG] Rejected unauthorized field: {key}")
     # Store config in session instead of global file
-    update_data = {"config": data}
-    if "cwd" in data:
-        update_data["cwd"] = data["cwd"]
+    update_data = {"config": filtered_config}
+    if "cwd" in filtered_config:
+        update_data["cwd"] = filtered_config["cwd"]
     update_session_data(context.session_id, update_data)
-    return {"ok": True}
+    return {"ok": True, "accepted_fields": list(filtered_config.keys())}
 
 
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────

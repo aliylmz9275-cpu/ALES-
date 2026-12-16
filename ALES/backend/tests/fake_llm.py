@@ -285,17 +285,17 @@ class FakeLLMClient:
         """Create a mock completions object with a create method."""
         mock = MagicMock()
 
-        # The create method needs to be callable and return an async generator when stream=True
-        def create_sync(**kwargs):
+        # The create method needs to be async and return an async generator when stream=True
+        async def create_async(**kwargs):
             stream = kwargs.get("stream", False)
             if stream:
-                # Return async generator directly (not a coroutine)
+                # Return async generator directly
                 return self.fake._create_async_generator(**kwargs)
             else:
-                # Return non-streaming response directly (synchronous)
+                # Return non-streaming response directly
                 return self.fake.chat_completions_create(**kwargs)
 
-        mock.create = create_sync
+        mock.create = create_async
         return mock
 
     @property

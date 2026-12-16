@@ -15,6 +15,41 @@ function authFetch(url, opts = {}) {
   return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
 }
 
+// Safe markdown rendering - minimal subset, no HTML passthrough
+function renderMarkdown(text) {
+  if (!text) return ''
+  // Escape HTML first
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+  // Code blocks (```lang\ncode\n```)
+  let html = escaped.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) =>
+    `<pre class="md-code-block"><code class="language-${lang || ''}">${code}</code></pre>`
+  )
+  // Inline code (`code`)
+  html = html.replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>')
+  // Bold (**text** or __text__)
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>')
+  // Italic (*text* or _text_)
+  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>')
+  html = html.replace(/_([^_]+)_/g, '<em>$1</em>')
+  // Strikethrough (~~text~~)
+  html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>')
+  // Headers (# ## ###)
+  html = html.replace(/^### (.*$)/gm, '<h3>$1</h3>')
+  html = html.replace(/^## (.*$)/gm, '<h2>$1</h2>')
+  html = html.replace(/^# (.*$)/gm, '<h1>$1</h1>')
+  // Links [text](url)
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+  // Line breaks
+  html = html.replace(/\n/g, '<br>')
+  return html
+}
+
 // ─── LOGIN SCREEN ────────────────────────────────────────────────
 function LoginScreen({ onAuthenticated }) {
   const [accessCode, setAccessCode] = useState('')
@@ -309,11 +344,13 @@ export default function App() {
   const [agentLog, setAgentLog] = useState([])
   const [permissionReq, setPermissionReq] = useState(null)
   const [todos, setTodos] = useState([])
+  const [cancelRequested, setCancelRequested] = useState(false)
 
   const wsRef = useRef(null)
   const bottomRef = useRef(null)
   const reconnectRef = useRef(null)
   const liveStepsRef = useRef([])
+  const isMountedRef = useRef(true)
 
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0]
   const messages = activeConv?.messages || []
@@ -360,14 +397,21 @@ export default function App() {
     setLiveSteps(liveStepsRef.current)
   }, [])
 
+  const capLog = (log) => log.slice(-500)
+
   const connectWS = useCallback(() => {
-    if (!authUser) return
+    if (!authUser || !isMountedRef.current) return
     if (wsRef.current?.readyState === WebSocket.OPEN) return
     try {
       const ws = new WebSocket(WS_URL)
       wsRef.current = ws
-      ws.onopen = () => setConnected(true)
-      ws.onclose = () => { setConnected(false); reconnectRef.current = setTimeout(connectWS, 3000) }
+      ws.onopen = () => { if (isMountedRef.current) setConnected(true) }
+      ws.onclose = () => {
+        if (isMountedRef.current) {
+          setConnected(false)
+          if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
+        }
+      }
       ws.onerror = () => ws.close()
       ws.onmessage = (e) => {
         try {
@@ -375,24 +419,24 @@ export default function App() {
           switch (data.type) {
             case 'thinking':
               setThinking(true)
-              setAgentLog(p => [...p, { type:'thinking', text: data.content, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'thinking', text: data.content, time: Date.now() }]))
               break
             case 'thought':
               setThinking(true)
               pushStep({ kind:'thought', text: data.content })
-              setAgentLog(p => [...p, { type:'thinking', text: data.content, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'thinking', text: data.content, time: Date.now() }]))
               break
             case 'tool_call':
               pushStep({ kind:'tool_call', tool: data.tool, args: data.args })
-              setAgentLog(p => [...p, { type:'tool', name: data.tool, args: data.args, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'tool', name: data.tool, args: data.args, time: Date.now() }]))
               break
             case 'tool_result':
               pushStep({ kind:'tool_result', tool: data.tool, text: data.result })
-              setAgentLog(p => [...p, { type:'result', name: data.tool, text: data.result, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'result', name: data.tool, text: data.result, time: Date.now() }]))
               break
             case 'tool_denied':
               pushStep({ kind:'denied', text: data.command })
-              setAgentLog(p => [...p, { type:'denied', command: data.command, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'denied', command: data.command, time: Date.now() }]))
               break
             case 'permission_request':
               setPermissionReq({ command: data.command, tool_call_id: data.tool_call_id })
@@ -403,7 +447,7 @@ export default function App() {
               } else {
                 pushStep({ kind:'status', text: data.content })
               }
-              setAgentLog(p => [...p, { type:'status', text: data.content, time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'status', text: data.content, time: Date.now() }]))
               break
             case 'todos':
               setTodos(data.items || [])
@@ -415,7 +459,7 @@ export default function App() {
               liveStepsRef.current = []
               setLiveSteps([])
               appendMessage({ role:'assistant', content: data.content, steps: snap })
-              setAgentLog(p => [...p, { type:'response', text: data.content?.substring(0,200), time: Date.now() }])
+              setAgentLog(p => capLog([...p, { type:'response', text: data.content?.substring(0,200), time: Date.now() }]))
               break
             }
             case 'error': {
@@ -433,8 +477,13 @@ export default function App() {
   }, [authUser, appendMessage, pushStep, showTodos])
 
   useEffect(() => {
+    isMountedRef.current = true
     if (authUser) connectWS()
-    return () => { clearTimeout(reconnectRef.current); wsRef.current?.close() }
+    return () => {
+      isMountedRef.current = false
+      clearTimeout(reconnectRef.current);
+      wsRef.current?.close()
+    }
   }, [authUser, connectWS])
 
   const sendMessage = (overrideText) => {
@@ -443,7 +492,7 @@ export default function App() {
     liveStepsRef.current = []
     setLiveSteps([])
     appendMessage({ role:'user', content: text })
-    setAgentLog(p => [...p, { type:'user', text, time: Date.now() }])
+    setAgentLog(p => capLog([...p, { type:'user', text, time: Date.now() }]))
     wsRef.current.send(JSON.stringify({ type:'chat', message: text }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
@@ -482,10 +531,29 @@ export default function App() {
     setPermissionReq(null)
   }
 
+  const cancelAgent = () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
+    setCancelRequested(true)
+    wsRef.current.send(JSON.stringify({ type: 'cancel' }))
+    setThinking(false)
+    setTimeout(() => setCancelRequested(false), 1000)
+  }
+
   const logout = () => {
     localStorage.removeItem(ACCESS_CODE_KEY)
+    isMountedRef.current = false
+    clearTimeout(reconnectRef.current)
     wsRef.current?.close()
-    setAuthUser(null); setConnected(false)
+    wsRef.current = null
+    setAuthUser(null)
+    setConnected(false)
+    setConversations([{ id: `conv_${Date.now()}`, title: 'Yeni Sohbet', messages: [] }])
+    setActiveConvId(`conv_${Date.now()}`)
+    setLiveSteps([])
+    setAgentLog([])
+    setTodos([])
+    setThinking(false)
+    liveStepsRef.current = []
   }
 
   if (authChecking) return (
@@ -589,6 +657,11 @@ export default function App() {
                 📋 {doneTodos}/{todos.length} görev
               </button>
             )}
+            {thinking && (
+              <button className="btn btn-danger" onClick={cancelAgent} style={{ fontSize:11, padding:'4px 10px', marginRight:8 }}>
+                ⏹ Durdur
+              </button>
+            )}
             <div className="status-badge">
               <span className="status-dot" style={{ background: connected ? 'var(--success)' : 'var(--danger)' }} />
               <span>{connected ? 'Bağlı' : 'Çevrimdışı'}</span>
@@ -633,7 +706,7 @@ export default function App() {
                         : (
                           <div className="msg-assistant">
                             <div className="assistant-avatar">A</div>
-                            <div className="msg-assistant-body">{m.content}</div>
+                            <div className="msg-assistant-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
                           </div>
                         )
                       }

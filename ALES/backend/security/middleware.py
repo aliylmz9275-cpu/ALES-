@@ -160,7 +160,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/verify",
-            "/ws",
         ])
         self.exempt_patterns = [re.compile(p) for p in (exempt_patterns or [
             r"^/static/",
@@ -178,9 +177,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if pattern.match(path):
                 return await call_next(request)
 
-        # For WebSocket, auth is handled in the websocket handler
-        if path == "/ws":
-            return await call_next(request)
+        # Check for authentication
+        auth_header = request.headers.get("Authorization")
+        session_header = request.headers.get("X-Session-ID")
+
+        if not auth_header and not session_header:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
         # Check for authentication
         auth_header = request.headers.get("Authorization")
