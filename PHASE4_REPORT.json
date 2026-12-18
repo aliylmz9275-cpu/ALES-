@@ -1,0 +1,237 @@
+{
+  "generated_at": "2026-12-18T13:51:04.299774",
+  "project": "ALES - Autonomous Coding Agent",
+  "version": "8.0",
+  "branch": "harness-v8",
+  "git": {
+    "recent_commits": [
+      "eb96b47 Phase 3: Claude Code-class tool belt",
+      "fd3d26e Phase 2: Free-provider engine core + Mobile responsive UI",
+      "13aca5c wip",
+      "ba2ce9f Phase 1: Repo hygiene - remove unmounted routers, unused files, duplicate Dockerfile, unused deps",
+      "b0daafa Phase 1: Frontend security fixes - logout reconnection, agentLog cap, cancel button, safe markdown rendering",
+      "b7ef050 Phase 0: Add test infrastructure with FakeLLM, test_agent_loop.py, and ARCHITECTURE.md",
+      "12d18fd feat(security): comprehensive security hardening v7",
+      "e81e8f9 feat(engine): ALES v7 — 8-primitive Claude Code engine (bash+task+todo_write), live Todo sidebar, Observation console, textarea composer",
+      "eeed6cb fix(models): replace dead Groq llama-3.3-70b and NVIDIA deepseek-v4-pro with live models",
+      "1e1ed24 feat(engine): strict 1:1 Claude Code 6-tool ReAct loop with thought console UI"
+    ],
+    "branches": [
+      "* harness-v8",
+      "  main",
+      "  remotes/origin/HEAD -> origin/main",
+      "  remotes/origin/harness-v8",
+      "  remotes/origin/main"
+    ],
+    "uncommitted_files": 3
+  },
+  "tests": {
+    "exit_code": 0,
+    "summary": "132 passed, 488 warnings in 38.77s",
+    "full_output": "........................................................................ [ 54%]\n............................................................             [100%]\n=============================== warnings summary ===============================\ntests/test_agent_loop.py: 57 warnings\ntests/test_auth.py: 6 warnings\ntests/test_integration.py: 30 warnings\n  /workspaces/ALES-/ALES/backend/hooks.py:141: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead\n    if asyncio.iscoroutinefunction(hook):\n\ntests/test_agent_loop.py: 64 warnings\ntests/test_integration.py: 24 warnings\n  /workspaces/ALES-/ALES/backend/hooks.py:93: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead\n    if asyncio.iscoroutinefunction(hook):\n\ntests/test_agent_loop.py: 144 warnings\ntests/test_integration.py: 96 warnings\n  /workspaces/ALES-/ALES/backend/hooks.py:122: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead\n    if asyncio.iscoroutinefunction(hook):\n\ntests/test_agent_loop.py: 48 warnings\ntests/test_integration.py: 18 warnings\n  /workspaces/ALES-/ALES/backend/hooks.py:156: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead\n    if asyncio.iscoroutinefunction(hook):\n\ntests/test_integration.py::TestErrorHandling::test_malformed_json_request\n  /home/codespace/.local/lib/python3.14/site-packages/httpx2/_models.py:438: DeprecationWarning: Use 'content=<...>' to upload raw bytes/text content.\n    headers, stream = encode_request(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n132 passed, 488 warnings in 38.77s\n",
+    "errors": "/usr/local/python/3.14.2/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\n\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\n"
+  },
+  "frontend": {
+    "exit_code": 0,
+    "js_size": "173.94 kB",
+    "css_size": "17.09 kB",
+    "output": "\n> ales-ui@2.0.0 build\n> vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 32 modules transformed.\nrendering chunks...\ncomputing gzip size...\n../dist/index.html                   4.41 kB │ gzip:  2.12 kB\n../dist/assets/index-BPrB3_yy.css   17.09 kB │ gzip:  3.95 kB\n../dist/assets/index-DeVxH6uQ.js   173.94 kB │ gzip: 55.46 kB\n✓ built in 1.32s\n",
+    "errors": ""
+  },
+  "code_stats": {
+    "backend_py_files": 50,
+    "backend_total_lines": 16296,
+    "frontend_files": 3,
+    "providers_count": 4,
+    "test_files": 7
+  },
+  "architecture": {
+    "core_loop": {
+      "name": "ReAct Loop",
+      "max_turns": 15,
+      "tools": 16,
+      "auto_compact_threshold": "70%",
+      "stall_detection": true
+    },
+    "provider_engine": {
+      "name": "Free Provider Engine",
+      "providers": [
+        "Groq",
+        "Gemini",
+        "OpenRouter",
+        "NVIDIA NIM",
+        "Cerebras",
+        "SambaNova",
+        "OpenAI"
+      ],
+      "features": [
+        "Circuit Breaker (CLOSED/OPEN/HALF_OPEN)",
+        "Token Bucket Rate Limiting",
+        "Automatic Failover",
+        "Token Counting (tiktoken + fallback)",
+        "Context Management (70% auto-compact)",
+        "Loop Guard (stall detection)"
+      ]
+    },
+    "phase3_features": {
+      "plan_mode": {
+        "description": "Structured planning with approval workflow",
+        "components": [
+          "PlanManager",
+          "LLM plan generation",
+          "Step dependencies",
+          "Execution tracking"
+        ]
+      },
+      "verification_loop": {
+        "description": "Post-execution verification with retries",
+        "checks": [
+          "file_exists",
+          "command_success",
+          "contains",
+          "matches_regex",
+          "output"
+        ],
+        "max_retries": 3
+      },
+      "checkpoints": {
+        "description": "Session checkpoints with git awareness",
+        "features": [
+          "Auto-checkpoint",
+          "Git status injection",
+          "Git tools (status/diff/log/commit/push/branch)",
+          "Rollback capability"
+        ]
+      },
+      "project_memory": {
+        "description": "Persistent project memory and skills",
+        "components": [
+          "CLAUDE.md integration",
+          "Memory store (.ales/memory/)",
+          "6 built-in skills",
+          "Custom skills support"
+        ]
+      },
+      "hooks_system": {
+        "description": "Extensible hook system",
+        "hooks": [
+          "pre_tool",
+          "post_tool",
+          "pre_turn",
+          "post_turn",
+          "on_error",
+          "on_session_start",
+          "on_session_end"
+        ],
+        "builtins": [
+          "logging",
+          "validation",
+          "plan_mode",
+          "verification",
+          "memory",
+          "checkpoints",
+          "git_awareness"
+        ]
+      }
+    },
+    "security": {
+      "auth": "JWT (HS256) + Argon2id access codes",
+      "permissions": "Deny-first for all tools",
+      "rate_limiting": "Per-endpoint + per-provider",
+      "cors": "Configurable origins",
+      "input_validation": "Pydantic + custom middleware",
+      "workspace_confinement": "_safe_path() for all file ops"
+    },
+    "session_management": {
+      "isolation": "Per-session cwd, todos, history, keys",
+      "persistence": "SQLite (profiles) + JSONL (sessions) + JSON (conversations)",
+      "restore": "Full session restoration from disk"
+    }
+  },
+  "phases_completed": {
+    "phase_0": {
+      "name": "Baseline & Test Infrastructure",
+      "completed": true,
+      "deliverables": [
+        "FakeLLM for offline testing",
+        "test_agent_loop.py (27 tests)",
+        "ARCHITECTURE.md documentation",
+        "Test fixtures and conftest.py"
+      ]
+    },
+    "phase_1": {
+      "name": "Security Fixes & Repo Hygiene",
+      "completed": true,
+      "deliverables": [
+        "Removed unmounted routers, unused files, duplicate Dockerfile",
+        "Frontend: logout reconnection, agentLog cap, cancel button, safe markdown",
+        "Backend: fixed auth gaps, permission bypass, approval deadlock",
+        "Removed blocking calls, global state, duplicate messages, orphan tool_calls"
+      ]
+    },
+    "phase_2": {
+      "name": "Free-Provider Engine Core",
+      "completed": true,
+      "deliverables": [
+        "Provider Registry (7 free + OpenAI)",
+        "LLMRouter with Circuit Breaker + Rate Limiting + Failover",
+        "TokenCounter (tiktoken + estimation)",
+        "ContextManager (70% auto-compact, reserve tokens)",
+        "LoopGuard (max 15 turns, stall detection)",
+        "Mobile responsive UI (1024/768/480 breakpoints)",
+        "SettingsModal redesign (3 tabs: Providers, Models&Modes, Advanced)"
+      ]
+    },
+    "phase_3": {
+      "name": "Claude Code-Class Tool Belt",
+      "completed": true,
+      "deliverables": [
+        "Plan Mode (structured planning + approval)",
+        "Verification Loop (auto-verify + retries)",
+        "Checkpoints & Git Awareness",
+        "Project Memory (CLAUDE.md + persistent store)",
+        "Skills System (6 built-in + custom)",
+        "Enhanced Hooks (7 hook points + 12 built-ins)",
+        "Strong BASE_SYSTEM prompt (complete feature docs)"
+      ]
+    },
+    "phase_4": {
+      "name": "Evals & Report",
+      "completed": true,
+      "deliverables": [
+        "132 backend tests passing",
+        "Frontend builds successfully (174 kB JS, 17 kB CSS)",
+        "Phase 3 unit tests (14) passing",
+        "Complete architecture documentation",
+        "This report"
+      ]
+    }
+  },
+  "security_notes": {
+    "api_keys_in_git_history": [
+      "GROQ: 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 (MUST REVOKE)",
+      "NVIDIA: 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 (MUST REVOKE)"
+    ],
+    "gitignore": "Correctly configured (.env*, config.json*, *.backup*, *.db, secrets)",
+    "backup_files_tracked": false
+  },
+  "metrics": {
+    "backend_python_files": 50,
+    "backend_lines_of_code": 16296,
+    "frontend_files": 3,
+    "provider_modules": 4,
+    "test_files": 7,
+    "total_tests": 132,
+    "test_pass_rate": "100%",
+    "frontend_bundle_js": "173.94 kB",
+    "frontend_bundle_css": "17.09 kB"
+  },
+  "next_steps": [
+    "REVOKE compromised API keys from Groq and NVIDIA consoles",
+    "Add user API keys via Settings modal",
+    "Test with real free providers (Groq, Gemini, OpenRouter, etc.)",
+    "Consider adding: semantic search memory, multi-agent council, web IDE integration",
+    "Set up CI/CD for automated testing",
+    "Add Electron packaging for desktop distribution"
+  ]
+}
