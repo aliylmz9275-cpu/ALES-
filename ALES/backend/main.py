@@ -75,6 +75,9 @@ from cost_tracker import (
     record_usage,
 )
 from hooks import create_hook_context, hooks
+from providers import get_router, initialize_router
+from providers.router import LLMRouter, RouterConfig, get_registry
+from providers.tokens import ContextManager, LoopGuard, TokenCounter
 from security.auth import (
     add_conversation_message,
     create_access_token,
@@ -187,9 +190,42 @@ _permission_requests: dict = {}
 _permission_results: dict = {}
 
 
-# ─── AUTO-COMPACT ──────────────────────────────────────────────────
+# ─── LLM ROUTER & CONTEXT MANAGEMENT ────────────────────────────────
+# Initialize router at module load with global config (fallback)
+# Session-specific router instances will be created per WebSocket connection
+
+_router: LLMRouter | None = None
+
+
+def _get_router() -> LLMRouter:
+    """Get or create the global router instance."""
+    global _router
+    if _router is None:
+        _router = initialize_router()
+    return _router
+
+
+async def _create_session_router(session_id: str) -> LLMRouter:
+    """Create a session-specific router with session keys."""
+    keys = get_effective_keys(session_id)
+    if not any(keys.values()):
+        # No session keys, fall back to global
+        return _get_router()
+
+    # Create a new router with session-specific keys
+    router = LLMRouter(
+        config=RouterConfig(),
+        registry=get_registry(),
+    )
+    await router.initialize_session(session_id, keys)
+    return router
+
+
+# ─── AUTO-COMPACT (using new ContextManager) ───────────────────────
+# The old estimate_tokens/should_compact/auto_compact are replaced by ContextManager
+# Keep old functions for backward compatibility if needed elsewhere
 def estimate_tokens(text: str) -> int:
-    return max(1, len(text) // 3)
+    return TokenCounter.estimate_tokens(text)
 
 
 def should_compact(messages: list, max_context: int = 8192) -> bool:
@@ -198,6 +234,7 @@ def should_compact(messages: list, max_context: int = 8192) -> bool:
 
 
 async def auto_compact(messages: list, client_info: tuple) -> list:
+    """Legacy auto_compact - kept for compatibility."""
     _provider, client, model = client_info
     if len(messages) < 4:
         return messages
@@ -227,75 +264,6 @@ async def auto_compact(messages: list, client_info: tuple) -> list:
         result.append({"role": "assistant", "content": f"[AUTO-COMPACT SUMMARY]\n{summary}"})
     result.extend(conversation[-4:])
     return result
-
-
-# ─── LLM CLIENT CHAIN ──────────────────────────────────────────────
-def get_clients(session_id: str | None = None) -> list:
-    """Return ordered list of (provider, client, model) tuples for fallback.
-
-    If session_id provided, use session-specific keys.
-    Otherwise fall back to global config (for backward compatibility).
-    Uses AsyncOpenAI for non-blocking calls.
-    """
-    from openai import AsyncOpenAI
-
-    # Get effective keys (session + config override)
-    if session_id:
-        keys = get_effective_keys(session_id)
-    else:
-        # Fallback to global config
-        cfg = load_config()
-        keys = {k: v for k, v in cfg.items() if k.endswith("_key")}
-
-    clients = []
-    if k := keys.get("groq_key"):
-        groq_client = AsyncOpenAI(api_key=k, base_url="https://api.groq.com/openai/v1")
-        clients.append(("groq", groq_client, "moonshotai/kimi-k2-instruct"))
-        clients.append(("groq", groq_client, "openai/gpt-oss-120b"))
-    if k := keys.get("gemini_key"):
-        clients.append((
-            "gemini",
-            AsyncOpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"),
-            "gemini-2.0-flash",
-        ))
-    if k := keys.get("openrouter_key"):
-        clients.append((
-            "openrouter",
-            AsyncOpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"),
-            "qwen/qwen3-72b",
-        ))
-    if k := keys.get("nvidia_key"):
-        clients.append((
-            "nvidia",
-            AsyncOpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"),
-            "nvidia/llama-3.1-nemotron-70b-instruct",
-        ))
-    if k := keys.get("cerebras_key"):
-        clients.append((
-            "cerebras",
-            AsyncOpenAI(api_key=k, base_url="https://api.cerebras.ai/v1"),
-            "llama3.1-8b",
-        ))
-    if k := keys.get("sambanova_key"):
-        clients.append((
-            "sambanova",
-            AsyncOpenAI(api_key=k, base_url="https://api.sambanova.ai/v1"),
-            "Meta-Llama-3.1-70B-Instruct",
-        ))
-    if k := keys.get("openai_key"):
-        clients.append((
-            "openai",
-            AsyncOpenAI(api_key=k),
-            "gpt-4o-mini",
-        ))
-    return clients
-
-
-def get_client(session_id: str | None = None):
-    clients = get_clients(session_id)
-    if clients:
-        return clients[0][0], clients[0][1]
-    return None, None
 
 
 # ─── THOUGHT PARSER ────────────────────────────────────────────────
@@ -407,27 +375,29 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
 async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
     """
-    Strict 15-iteration ReAct loop.
+    Strict 15-iteration ReAct loop with free-provider engine.
 
     Flow each turn:
-      1. LLM receives messages + 8-tool schemas
+      1. LLM receives messages + 10-tool schemas via LLMRouter
       2. If <thought> tags present → stream to UI as 🧠
       3. If tool_calls present → execute tool → append Observation → loop
       4. If no tool_calls → final answer, return
       5. On bash failure (stderr / exit!=0) → feed error back, LLM self-corrects
-      6. On LLM error → try next provider in fallback chain
+      6. On LLM error → LLMRouter handles failover with circuit breaker
 
     Session isolation: Each session has its own cwd, todos, conversation history, and API keys.
+    Context management: ContextManager handles auto-compact at 70% window.
+    Loop guard: LoopGuard prevents infinite loops and stalls.
     """
-    clients = get_clients(session_id)
-    if not clients:
+    # Create or get session-specific router
+    if session_id:
+        router = await _create_session_router(session_id)
+    else:
+        router = _get_router()
+
+    if not router.providers:
         yield {"type": "error", "content": "❌ API anahtarı yapılandırılmamış. Ayarlar'dan bir API anahtarı girin."}
         return
-
-    client_idx = 0
-    provider, client, default_model = clients[client_idx]
-    cfg = load_config()
-    model = cfg.get("model") or default_model
 
     # Get session-specific context
     cwd = get_user_cwd(session_id) if session_id else get_cwd()
@@ -448,26 +418,69 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     messages.extend(conversation_history)
     messages.append({"role": "user", "content": user_message})
 
-    # Auto-compact check
-    if should_compact(messages):
-        yield {"type": "status", "content": "🗜️ Bağlam çok büyük, otomatik sıkıştırma yapılıyor..."}
-        messages = await auto_compact(messages, (provider, client, model))
-        yield {"type": "status", "content": "✅ Auto-compact tamamlandı."}
+    # Get initial model from router for ContextManager
+    first_provider, first_client, first_model = await router.get_next_available()
+    if not first_model:
+        first_model = "gpt-4o-mini"  # fallback
+
+    # Initialize context manager and loop guard
+    context_mgr = ContextManager(model=first_model, compact_threshold=0.70, reserve_tokens=1024)
+    loop_guard = LoopGuard(max_turns=MAX_AGENT_TURNS, stall_threshold=3)
 
     turn = 0
     used_tools = False
 
     while turn < MAX_AGENT_TURNS:
         turn += 1
+        loop_guard.start_turn()
+
+        # Loop guard: check for stalls and repeated tools
+        stall_warning = loop_guard.get_warning_message()
+        if stall_warning:
+            yield {"type": "status", "content": stall_warning}
+            # Don't break - let LLM try to recover
+
+        # Check if we should continue
+        should_continue, reason = loop_guard.should_continue()
+        if not should_continue:
+            yield {"type": "response", "content": f"⚠️ {reason}. Görev tamamlanmamış olabilir."}
+            return
 
         # HOOK: pre_turn
         messages = await hooks.run_pre_turn(session_id or "", turn, messages)
 
+        # Check if we need to compact before this turn
+        if context_mgr.should_compact(messages):
+            yield {"type": "status", "content": "🗜️ Bağlam çok büyük, otomatik sıkıştırma yapılıyor..."}
+            # Get a client for compacting (use router to get any working provider)
+            compact_client = None
+            compact_model = None
+            compact_provider = None
+            # Try to get a working client for summarization
+            for prov in router.providers.values():
+                if prov.healthy:
+                    compact_client = prov.client
+                    compact_model = prov.default_model
+                    compact_provider = prov.name
+                    break
+            if compact_client:
+                messages = await auto_compact(messages, (compact_provider, compact_client, compact_model))
+            else:
+                # Fallback: simple truncation
+                messages = context_mgr.truncate_to_fit(messages)
+            yield {"type": "status", "content": "✅ Auto-compact tamamlandı."}
+
+        # Get next available provider from router (handles failover)
+        provider, client, model = await router.get_next_available()
+        if not provider:
+            yield {"type": "error", "content": "LLM Hatası: Tüm sağlayıcılar devre dışı (circuit breaker açık)."}
+            return
+
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
 
         try:
-            # Streaming LLM response (async with AsyncOpenAI)
-            stream = await client.chat.completions.create(
+            # Streaming LLM response via router's provider client
+            stream = await client.chat_completions_create(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
@@ -480,22 +493,13 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             # Process streaming response
             msg = await process_streaming_response(stream, ws, turn, provider, model)
             if msg is None:
-                # Provider failed, try next
-                if client_idx + 1 < len(clients):
-                    prev_label = f"{provider}:{model}"
-                    client_idx += 1
-                    provider, client, default_model = clients[client_idx]
-                    # Use the provider's default model, not the global config model
-                    # (config model may be for a different provider)
-                    model = default_model
-                    yield {
-                        "type": "status",
-                        "content": f"⚠️ {prev_label} hata verdi, {provider}:{model} deneniyor...",
-                    }
-                    turn -= 1
-                    continue
-                yield {"type": "error", "content": "LLM Hatası: Tüm sağlayıcılar başarısız oldu"}
-                return
+                # Provider failed, router will handle failover on next iteration
+                router.record_failure(provider)
+                turn -= 1
+                continue
+
+            # Mark provider as successful
+            router.record_success(provider)
 
             # Stream <thought> tags
             thoughts, clean_text = _extract_thoughts(msg.content or "")
@@ -701,7 +705,17 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                     # If tool execution fails, create error observation
                     observation = f"Observation: Tool execution failed: {e}"
                     yield {"type": "tool_error", "tool": fn_name, "error": str(e)}
-                    tool_executed = True
+                    loop_guard.record_error()
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": observation[:5000],
+                    })
+                    continue
+
+                # Record tool call for loop guard
+                if tool_executed:
+                    loop_guard.record_tool_call(fn_name)
 
                 # Always append tool result as observation (even on error)
                 if tool_executed or observation:
@@ -715,20 +729,15 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             await hooks.run_post_turn(session_id or "", turn, messages, None)
 
         except BaseException as e:  # noqa: BLE001
-            # Try next provider in fallback chain
-            if client_idx + 1 < len(clients):
-                prev_label = f"{provider}:{model}"
-                client_idx += 1
-                provider, client, default_model = clients[client_idx]
-                model = cfg.get("model") or default_model
-                yield {
-                    "type": "status",
-                    "content": f"⚠️ {prev_label} hata verdi ({str(e)[:80]}), {provider}:{model} deneniyor...",
-                }
-                turn -= 1
-                continue
-            yield {"type": "error", "content": f"LLM Hatası: {e}"}
-            return
+            # Router handles failover via circuit breaker; just record failure
+            if provider:
+                router.record_failure(provider)
+            turn -= 1
+            yield {
+                "type": "status",
+                "content": f"⚠️ {provider}:{model} hata verdi ({str(e)[:80]}), failover deneniyor...",
+            }
+            continue
 
     yield {"type": "response", "content": "⚠️ Maksimum tur sayısına (15) ulaşıldı. Görev tamamlanmamış olabilir."}
 
@@ -848,12 +857,18 @@ from security.auth import UserContext
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
 async def status(context: Annotated[UserContext, Depends(get_current_user_context)]):
-    provider, client = get_client(context.session_id)
+    # Use router to get available providers
+    if context.session_id:
+        router = await _create_session_router(context.session_id)
+    else:
+        router = _get_router()
+
+    available = [p.provider.value for p in router.providers.values() if p.is_healthy]
     return {
         "status": "running",
         "version": "8.0",
-        "provider": provider,
-        "has_key": client is not None,
+        "providers": available,
+        "has_keys": len(available) > 0,
         "cwd": context.cwd,
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",

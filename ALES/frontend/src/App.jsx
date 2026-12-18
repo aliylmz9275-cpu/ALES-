@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 
 const isElectron = typeof window !== 'undefined' && window.ales?.isElectron
 const isLocalDev = typeof window !== 'undefined' && window.location.port === '5173'
@@ -10,6 +10,28 @@ const WS_URL = isCloud ? window.location.origin.replace(/^http/, 'ws') + '/ws' :
 const ACCESS_CODE_KEY = 'ales_access_code'
 const CONV_STORAGE_KEY = 'ales_conversations_v2'
 const SETTINGS_STORAGE_KEY = 'ales_settings_v1'
+
+// Provider configuration
+const PROVIDERS = [
+  { id: 'groq', name: 'Groq', key: 'groq_key', placeholder: 'gsk_...', free: true, models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b'] },
+  { id: 'gemini', name: 'Gemini', key: 'gemini_key', placeholder: 'AIza...', free: true, models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'] },
+  { id: 'openrouter', name: 'OpenRouter', key: 'openrouter_key', placeholder: 'sk-or-...', free: true, models: ['qwen/qwen3-72b', 'qwen/qwen3-32b', 'google/gemini-flash-1.5', 'meta-llama/llama-3.1-70b'] },
+  { id: 'nvidia', name: 'NVIDIA NIM', key: 'nvidia_key', placeholder: 'nvapi-...', free: true, models: ['nvidia/llama-3.1-nemotron-70b-instruct', 'nvidia/nemotron-3-ultra'] },
+  { id: 'cerebras', name: 'Cerebras', key: 'cerebras_key', placeholder: 'csk-...', free: true, models: ['llama3.1-70b', 'llama3.1-8b'] },
+  { id: 'sambanova', name: 'SambaNova', key: 'sambanova_key', placeholder: 'sn-...', free: true, models: ['Meta-Llama-3.1-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'] },
+  { id: 'openai', name: 'OpenAI', key: 'openai_key', placeholder: 'sk-...', free: false, models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'] },
+]
+
+const MODES = [
+  { id: 'task', label: 'Task', desc: 'Maksimum hız. Cerebras + Groq (küçük/hızlı modeller).', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'cheat', label: 'Cheat', desc: 'DeepSeek V4 birincil. Görsel→Gemini, Kod→Qwen.', chain: ['unrestricted', 'fallback'], fastPath: true },
+  { id: 'auto', label: 'Auto', desc: 'Görev tipine göre uzman modele yönlendir (varsayılan).', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'multi', label: 'Multi', desc: '3-5 modeli aynı anda çağır, en hızlı/en iyi yanıtı seç.', chain: ['fast', 'fallback', 'code', 'vision'], fastPath: true, multi: true },
+  { id: 'performance', label: 'Performance', desc: 'Ağır yerel modülleri kapat; bulut API\'lere kaydır.', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'heavy', label: 'Heavy', desc: 'En güçlü modeller paralel. Fast Path kapalı. Meclis otomatik açık.', chain: ['heavy', 'unrestricted', 'vision'], fastPath: false, multi: true },
+  { id: 'council', label: 'Council', desc: 'LLM Meclisi: 6 modele kadar aynı anda sorulur, hakim modele değerlendirilir.', chain: ['heavy', 'unrestricted', 'fallback'], fastPath: false, multi: true },
+  { id: 'big_ales', label: 'Big ALES', desc: 'Büyük orkestrator (Puter üzerinden, API ANAHTARI GEREKMEZ).', chain: ['fast', 'fallback'], fastPath: false },
+]
 
 function authFetch(url, opts = {}) {
   return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
@@ -156,34 +178,49 @@ function PermissionModal({ command, onAllow, onDeny }) {
 
 // ─── SETTINGS MODAL ──────────────────────────────────────────────
 function SettingsModal({ accessCode, onClose }) {
-  const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'' })
+  const [activeTab, setActiveTab] = useState('providers')
+  const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
+  const [mode, setMode] = useState('auto')
+  const [customModel, setCustomModel] = useState('')
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
+  const [showKey, setShowKey] = useState({})
+  const [advanced, setAdvanced] = useState(false)
 
   const handleSave = async (e) => {
     e.preventDefault(); setSaving(true); setMsg('')
     try {
       const nonEmpty = {}
       Object.entries(keys).forEach(([k,v]) => { if (v.trim()) nonEmpty[k] = v.trim() })
+      const configData = { ...nonEmpty, mode }
+      if (customModel.trim()) configData.model = customModel.trim()
       if (accessCode && Object.keys(nonEmpty).length > 0) {
         await authFetch(`${API_URL}/api/profile/save`, {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ access_code: accessCode, keys: nonEmpty })
         })
+      }
+      if (Object.keys(configData).length > 0) {
         await authFetch(`${API_URL}/config`, {
           method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify(nonEmpty)
+          body: JSON.stringify(configData)
         })
       }
       setMsg('✅ Ayarlar kaydedildi.')
-      setKeys({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'' })
+      setKeys({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
     } catch { setMsg('❌ Kaydetme hatası.') }
     finally { setSaving(false) }
   }
 
+  const tabs = [
+    { id: 'providers', label: '🔑 Sağlayıcılar' },
+    { id: 'models', label: '🤖 Modeller & Modlar' },
+    { id: 'advanced', label: '⚙️ Gelişmiş' },
+  ]
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={e => e.stopPropagation()} style={{ maxWidth:480 }}>
+      <div className="modal-card" onClick={e => e.stopPropagation()} style={{ maxWidth:600, maxHeight:'90vh' }}>
         <div className="modal-header">
           <div>
             <div className="modal-title">Ayarlar</div>
@@ -193,20 +230,137 @@ function SettingsModal({ accessCode, onClose }) {
           </div>
           <button className="btn btn-ghost" onClick={onClose} style={{ padding:'6px 10px' }}>✕</button>
         </div>
-        <form onSubmit={handleSave} style={{ display:'flex', flexDirection:'column', gap:12 }}>
-          {[
-            ['groq_key','Groq API Key','gsk_...'],
-            ['gemini_key','Gemini API Key','AIza...'],
-            ['openrouter_key','OpenRouter API Key','sk-or-...'],
-            ['nvidia_key','NVIDIA API Key','nvapi-...'],
-          ].map(([field,label,ph]) => (
-            <div key={field} className="form-group">
-              <label className="form-label">{label}</label>
-              <input type="password" className="input-field" placeholder={`Yeni anahtar (${ph})`}
-                value={keys[field]} onChange={e => setKeys(p => ({ ...p, [field]: e.target.value }))} />
-            </div>
+
+        {/* Tab Navigation */}
+        <div className="settings-tabs" style={{ display:'flex', gap:4, borderBottom:'1px solid var(--border-subtle)', paddingBottom:8, marginBottom:8 }}>
+          {tabs.map(t => (
+            <button key={t.id} type="button" className={`btn ${activeTab === t.id ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setActiveTab(t.id)} style={{ padding:'6px 12px', fontSize:12 }}>
+              {t.label}
+            </button>
           ))}
-          {msg && <div style={{ fontSize:12, color: msg.startsWith('✅') ? 'var(--success)' : 'var(--danger)', padding:'6px 10px', background: msg.startsWith('✅') ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', borderRadius:6 }}>{msg}</div>}
+        </div>
+
+        <form onSubmit={handleSave} style={{ display:'flex', flexDirection:'column', gap:12 }}>
+
+          {/* PROVIDERS TAB */}
+          {activeTab === 'providers' && (
+            <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+              <div style={{ fontSize:12, color:'var(--text-muted)', padding:'0 4px' }}>
+                Boş bırakılan alanlar güncellenmez. Mevcut anahtarlar maskelenmiş gösterilir.
+              </div>
+              {PROVIDERS.map(p => (
+                <div key={p.id} className="form-group" style={{ position:'relative' }}>
+                  <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
+                    {p.name} {p.free && <span style={{fontSize:10, background:'var(--success)', color:'#000', padding:'1px 5px', borderRadius:999}}>ÜCRETSİZ</span>}
+                  </label>
+                  <div style={{ display:'flex', gap:8 }}>
+                    <input
+                      type={showKey[p.key] ? 'text' : 'password'}
+                      className="input-field"
+                      placeholder={`Yeni anahtar (${p.placeholder})`}
+                      value={keys[p.key]}
+                      onChange={e => setKeys(prev => ({ ...prev, [p.key]: e.target.value }))}
+                      style={{ flex:1 }}
+                    />
+                    <button type="button" className="btn btn-ghost"
+                      onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
+                      style={{ padding:'6px 10px', whiteSpace:'nowrap' }}>
+                      {showKey[p.key] ? '🙈' : '👁️'}
+                    </button>
+                  </div>
+                  <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:4 }}>
+                    Popüler modeller: {p.models.slice(0,3).join(', ')}{p.models.length > 3 ? '...' : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* MODELS & MODES TAB */}
+          {activeTab === 'models' && (
+            <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
+              <div>
+                <label className="form-label">Çalışma Modu</label>
+                <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(140px, 1fr))', gap:8 }}>
+                  {MODES.map(m => (
+                    <button key={m.id} type="button"
+                      className={`btn ${mode === m.id ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => setMode(m.id)}
+                      style={{ padding:'10px 12px', textAlign:'left', minHeight:60, display:'flex', flexDirection:'column', justifyContent:'center' }}>
+                      <div style={{ fontWeight:600, fontSize:13 }}>{m.label}</div>
+                      <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:2 }}>{m.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Özel Model (Opsiyonel)</label>
+                <input type="text" className="input-field" placeholder="örn: qwen/qwen3-72b, llama-3.3-70b-versatile, gemini-2.0-flash..."
+                  value={customModel} onChange={e => setCustomModel(e.target.value)} />
+                <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:4 }}>
+                  Boş bırakılırsa modun varsayılan zinciri kullanılır. Sağlayıcı/model formatında yazın.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ADVANCED TAB */}
+          {activeTab === 'advanced' && (
+            <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
+              <div className="form-group">
+                <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
+                  <input type="checkbox" checked={advanced} onChange={e => setAdvanced(e.target.checked)} />
+                  Gelişmiş ayarları göster
+                </label>
+              </div>
+
+              {advanced && (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Maksimum Tur (Agent Döngüsü)</label>
+                    <input type="number" className="input-field" min="5" max="50" value="15" readOnly />
+                    <div style={{ fontSize:11, color:'var(--text-muted)' }}>Sunucu tarafında ayarlanır (MAX_AGENT_TURNS = 15)</div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Auto-Compact Eşiği</label>
+                    <input type="range" className="input-field" min="50" max="90" value="70" readOnly />
+                    <div style={{ fontSize:11, color:'var(--text-muted)' }}>Bağlam penceresinin %70'inde otomatik sıkıştırma</div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
+                      <input type="checkbox" defaultChecked readOnly />
+                      Hata ayıklama logları (Backend)
+                    </label>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
+                      <input type="checkbox" defaultChecked readOnly />
+                      Token kullanım takibi
+                    </label>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
+                      <input type="checkbox" readOnly />
+                      Otomatik oturum kaydetme (session_store)
+                    </label>
+                  </div>
+
+                  <div style={{ padding:12, background:'rgba(59,130,246,0.1)', border:'1px solid rgba(59,130,246,0.3)', borderRadius:8, fontSize:12, color:'#93c5fd' }}>
+                    <strong>ℹ️ Not:</strong> Gelişmiş ayarların çoğu backend config.json / environment variables üzerinden yapılandırılır.
+                    Sunucu yöneticisi ALES_ACCESS_KEY, CORS origins, rate limitler gibi ayarları .env dosyasından yönetir.
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {msg && <div style={{ fontSize:12, color: msg.startsWith('✅') ? 'var(--success)' : 'var(--danger)', padding:'8px 12px', background: msg.startsWith('✅') ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', borderRadius:6 }}>{msg}</div>}
           <div style={{ display:'flex', justifyContent:'flex-end', gap:10, marginTop:6 }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>Kapat</button>
             <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
@@ -577,6 +731,11 @@ export default function App() {
         <PermissionModal command={permissionReq.command} onAllow={() => handlePermission(true)} onDeny={() => handlePermission(false)} />
       )}
       {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} />}
+
+      {/* Mobile sidebar overlay */}
+      {sidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 && (
+        <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />
+      )}
 
       {/* LEFT SIDEBAR */}
       <aside className={`sidebar ${sidebarOpen ? '' : 'collapsed'}`}>

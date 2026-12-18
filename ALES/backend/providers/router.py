@@ -1,0 +1,440 @@
+"""
+providers/router.py — LLM Router with Rate Limiting, Circuit Breaker & Failover
+
+Phase 2: Free-provider engine core
+- Circuit breaker pattern for provider health
+- Token bucket rate limiting per provider
+- Automatic failover with exponential backoff
+- Request/response logging for debugging
+"""
+
+import asyncio
+import time
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+from collections import deque
+from enum import Enum
+from openai import AsyncOpenAI
+
+from .registry import (
+    ProviderRegistry,
+    ProviderConfig,
+    ProviderName,
+    ModelCapability,
+    get_registry,
+    DEFAULT_MODELS,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class CircuitState(Enum):
+    CLOSED = "closed"      # Normal operation
+    OPEN = "open"          # Failing, reject requests
+    HALF_OPEN = "half_open"  # Testing recovery
+
+
+@dataclass
+class CircuitBreaker:
+    """Circuit breaker for provider health monitoring."""
+    failure_threshold: int = 5
+    success_threshold: int = 2
+    timeout_seconds: float = 30.0
+
+    _state: CircuitState = field(default=CircuitState.CLOSED, init=False)
+    _failure_count: int = field(default=0, init=False)
+    _success_count: int = field(default=0, init=False)
+    _last_failure_time: float = field(default=0, init=False)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+
+    @property
+    def state(self) -> CircuitState:
+        return self._state
+
+    def record_success(self) -> None:
+        if self._state == CircuitState.HALF_OPEN:
+            self._success_count += 1
+            if self._success_count >= self.success_threshold:
+                self._state = CircuitState.CLOSED
+                self._failure_count = 0
+                self._success_count = 0
+                logger.info("Circuit breaker CLOSED (recovered)")
+        elif self._state == CircuitState.CLOSED:
+            self._failure_count = max(0, self._failure_count - 1)
+
+    def record_failure(self) -> None:
+        self._failure_count += 1
+        self._last_failure_time = time.time()
+        if self._state == CircuitState.HALF_OPEN:
+            self._state = CircuitState.OPEN
+            self._success_count = 0
+            logger.warning("Circuit breaker OPEN (half-open test failed)")
+        elif self._state == CircuitState.CLOSED and self._failure_count >= self.failure_threshold:
+            self._state = CircuitState.OPEN
+            logger.warning(f"Circuit breaker OPEN (threshold reached: {self._failure_count})")
+
+    async def can_execute(self) -> bool:
+        async with self._lock:
+            if self._state == CircuitState.CLOSED:
+                return True
+            if self._state == CircuitState.OPEN:
+                # Check if timeout has passed to transition to half-open
+                if time.time() - self._last_failure_time >= self.timeout_seconds:
+                    self._state = CircuitState.HALF_OPEN
+                    self._success_count = 0
+                    logger.info("Circuit breaker HALF_OPEN (testing recovery)")
+                    return True
+                return False
+            # HALF_OPEN - allow one request through
+            return True
+
+
+@dataclass
+class RateLimiter:
+    """Token bucket rate limiter per provider."""
+    rpm_limit: int
+    tpm_limit: int
+
+    _request_tokens: float = field(default=0, init=False)
+    _token_tokens: float = field(default=0, init=False)
+    _last_refill: float = field(default_factory=time.time, init=False)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+
+    def __post_init__(self):
+        self._request_tokens = float(self.rpm_limit)
+        self._token_tokens = float(self.tpm_limit)
+
+    async def acquire(self, estimated_tokens: int = 1000) -> None:
+        """Acquire permission to make a request."""
+        async with self._lock:
+            while True:
+                now = time.time()
+                elapsed = now - self._last_refill
+
+                # Refill tokens based on time elapsed
+                request_refill = elapsed * (self.rpm_limit / 60.0)
+                token_refill = elapsed * (self.tpm_limit / 60.0)
+
+                self._request_tokens = min(self.rpm_limit, self._request_tokens + request_refill)
+                self._token_tokens = min(self.tpm_limit, self._token_tokens + token_refill)
+                self._last_refill = now
+
+                if self._request_tokens >= 1.0 and self._token_tokens >= estimated_tokens:
+                    self._request_tokens -= 1.0
+                    self._token_tokens -= estimated_tokens
+                    return
+
+                # Wait for next refill
+                wait_time = min(
+                    (1.0 - self._request_tokens) * (60.0 / self.rpm_limit) if self._request_tokens < 1.0 else 0,
+                    (estimated_tokens - self._token_tokens) * (60.0 / self.tpm_limit) if self._token_tokens < estimated_tokens else 0,
+                )
+                wait_time = max(wait_time, 0.1)
+                await asyncio.sleep(wait_time)
+
+
+@dataclass
+class RouterConfig:
+    """Router configuration."""
+    max_retries: int = 3
+    base_delay: float = 1.0  # Base delay for exponential backoff
+    max_delay: float = 30.0
+    circuit_breaker_threshold: int = 5
+    circuit_breaker_timeout: float = 30.0
+    default_timeout: float = 60.0
+
+
+class ProviderClient:
+    """Wrapper around AsyncOpenAI client with monitoring."""
+
+    def __init__(
+        self,
+        provider: ProviderName,
+        config: ProviderConfig,
+        model: str,
+        api_key: str,
+        rate_limiter: RateLimiter,
+        circuit_breaker: CircuitBreaker,
+    ):
+        self.provider = provider
+        self.config = config
+        self.model = model
+        self.api_key = api_key
+        self.rate_limiter = rate_limiter
+        self.circuit_breaker = circuit_breaker
+
+        # Create AsyncOpenAI client
+        self.client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=config.base_url,
+            default_headers=config.extra_headers,
+            timeout=config.timeout_seconds,
+            max_retries=0,  # We handle retries ourselves
+        )
+
+        self._request_count = 0
+        self._total_tokens = 0
+        self._errors: deque = deque(maxlen=100)
+        self._last_used = time.time()
+
+    @property
+    def is_healthy(self) -> bool:
+        return self.circuit_breaker.state != CircuitState.OPEN
+
+    async def chat_completions_create(self, **kwargs) -> Any:
+        """Create chat completion with rate limiting and circuit breaker."""
+        # Check circuit breaker
+        if not await self.circuit_breaker.can_execute():
+            raise CircuitOpenError(f"Circuit breaker OPEN for {self.provider.value}")
+
+        # Estimate tokens for rate limiting
+        messages = kwargs.get("messages", [])
+        estimated_tokens = sum(len(str(m.get("content", ""))) for m in messages) // 3 + 1000
+
+        # Acquire rate limit permission
+        await self.rate_limiter.acquire(estimated_tokens)
+
+        # Execute request with retries
+        last_error = None
+        for attempt in range(self.config.max_retries):
+            try:
+                self._request_count += 1
+                self._last_used = time.time()
+
+                response = await self.client.chat.completions.create(
+                    model=self.model,
+                    **kwargs,
+                )
+
+                # Track token usage
+                if hasattr(response, "usage") and response.usage:
+                    self._total_tokens += response.usage.total_tokens
+
+                self.circuit_breaker.record_success()
+                return response
+
+            except Exception as e:
+                last_error = e
+                self.circuit_breaker.record_failure()
+                self._errors.append({"time": time.time(), "error": str(e)})
+
+                if attempt < self.config.max_retries - 1:
+                    delay = min(
+                        self.config.base_delay * (2 ** attempt),
+                        self.config.max_delay,
+                    )
+                    await asyncio.sleep(delay)
+                    logger.warning(f"Retry {attempt + 1}/{self.config.max_retries} for {self.provider.value}: {e}")
+
+        raise ProviderError(f"All retries exhausted for {self.provider.value}: {last_error}")
+
+    def get_stats(self) -> dict:
+        return {
+            "provider": self.provider.value,
+            "model": self.model,
+            "request_count": self._request_count,
+            "total_tokens": self._total_tokens,
+            "circuit_state": self.circuit_breaker.state.value,
+            "recent_errors": len(self._errors),
+            "last_used": self._last_used,
+        }
+
+
+class CircuitOpenError(Exception):
+    pass
+
+
+class ProviderError(Exception):
+    pass
+
+
+@dataclass
+class LLMRouter:
+    """Smart router for multiple LLM providers with failover."""
+
+    config: RouterConfig
+    registry: ProviderRegistry
+    _clients: dict[ProviderName, list[ProviderClient]] = field(default_factory=dict, init=False)
+    _session_clients: dict[str, list[ProviderClient]] = field(default_factory=dict, init=False)
+
+    def __post_init__(self):
+        self._lock = asyncio.Lock()
+
+    def _create_clients_for_keys(self, keys: dict[str, str]) -> list[ProviderClient]:
+        """Create provider clients from API keys."""
+        clients = []
+        for key_name, api_key in keys.items():
+            if not api_key:
+                continue
+
+            # Map legacy key name to provider
+            provider_name = None
+            provider_config = None
+            for legacy_key, prov in get_registry()._configs.items():
+                if legacy_key.value + "_key" == key_name:
+                    provider_name = legacy_key
+                    provider_config = prov
+                    break
+
+            if provider_name is None:
+                # Try direct mapping
+                for legacy_key, prov in __import__('providers.registry', fromlist=['LEGACY_KEY_MAP']).LEGACY_KEY_MAP.items():
+                    if legacy_key == key_name:
+                        provider_name = legacy_key
+                        provider_config = prov
+                        break
+
+            if provider_name is None:
+                continue
+
+            config = self.registry.get_config(provider_name)
+            if not config:
+                continue
+
+            model = config.default_model
+            capability = config.models.get(model)
+
+            if not capability:
+                continue
+
+            # Create rate limiter and circuit breaker
+            rate_limiter = RateLimiter(
+                rpm_limit=capability.rpm_limit,
+                tpm_limit=capability.tpm_limit,
+            )
+            circuit_breaker = CircuitBreaker(
+                failure_threshold=self.config.circuit_breaker_threshold,
+                timeout_seconds=self.config.circuit_breaker_timeout,
+            )
+
+            client = ProviderClient(
+                provider=provider_name,
+                config=config,
+                model=model,
+                api_key=api_key,
+                rate_limiter=rate_limiter,
+                circuit_breaker=circuit_breaker,
+            )
+            clients.append(client)
+
+        return clients
+
+    async def get_clients(self, session_id: str | None = None) -> list[ProviderClient]:
+        """Get ordered list of healthy clients for session."""
+        if session_id and session_id in self._session_clients:
+            return [c for c in self._session_clients[session_id] if c.is_healthy]
+
+        # Fall back to global clients
+        if not self._clients:
+            # This will be populated by main.py's get_clients
+            pass
+        return [c for c in self._clients.get("global", []) if c.is_healthy]
+
+    async def initialize_global(self, keys: dict[str, str]) -> None:
+        """Initialize global client pool."""
+        self._clients["global"] = self._create_clients_for_keys(keys)
+
+    async def initialize_session(self, session_id: str, keys: dict[str, str]) -> None:
+        """Initialize session-specific client pool."""
+        self._session_clients[session_id] = self._create_clients_for_keys(keys)
+
+    async def cleanup_session(self, session_id: str) -> None:
+        """Clean up session clients."""
+        if session_id in self._session_clients:
+            del self._session_clients[session_id]
+
+    @property
+    def providers(self) -> dict[str, ProviderClient]:
+        """Get dict of provider name -> client for status checks."""
+        result = {}
+        for pool_name, clients in self._clients.items():
+            for c in clients:
+                result[c.provider.value] = c
+        for pool_name, clients in self._session_clients.items():
+            for c in clients:
+                result[c.provider.value] = c
+        return result
+
+    def record_success(self, provider_name: str) -> None:
+        """Record a successful request for a provider."""
+        for pool_clients in self._clients.values():
+            for c in pool_clients:
+                if c.provider.value == provider_name:
+                    c.circuit_breaker.record_success()
+                    return
+        for pool_clients in self._session_clients.values():
+            for c in pool_clients:
+                if c.provider.value == provider_name:
+                    c.circuit_breaker.record_success()
+                    return
+
+    def record_failure(self, provider_name: str) -> None:
+        """Record a failed request for a provider."""
+        for pool_clients in self._clients.values():
+            for c in pool_clients:
+                if c.provider.value == provider_name:
+                    c.circuit_breaker.record_failure()
+                    return
+        for pool_clients in self._session_clients.values():
+            for c in pool_clients:
+                if c.provider.value == provider_name:
+                    c.circuit_breaker.record_failure()
+                    return
+
+    async def get_next_available(self) -> tuple[str, ProviderClient, str] | tuple[None, None, None]:
+        """Get the next available healthy provider client.
+
+        Returns (provider_name, client, model) or (None, None, None) if none available.
+        """
+        # Check session clients first (they have priority)
+        for pool_clients in self._session_clients.values():
+            for c in pool_clients:
+                if c.is_healthy:
+                    return c.provider.value, c, c.model
+
+        # Fall back to global clients
+        for pool_clients in self._clients.values():
+            for c in pool_clients:
+                if c.is_healthy:
+                    return c.provider.value, c, c.model
+
+        return None, None, None
+
+    def get_all_stats(self) -> dict:
+        """Get stats for all clients."""
+        stats = {}
+        for pool_name, clients in self._clients.items():
+            stats[pool_name] = [c.get_stats() for c in clients]
+        for pool_name, clients in self._session_clients.items():
+            stats[f"session:{pool_name}"] = [c.get_stats() for c in clients]
+        return stats
+
+
+# ─── GLOBAL ROUTER INSTANCE ───
+
+_router_instance: LLMRouter | None = None
+
+
+def get_router(config: RouterConfig | None = None) -> LLMRouter:
+    global _router_instance
+    if _router_instance is None:
+        _router_instance = LLMRouter(
+            config=config or RouterConfig(),
+            registry=get_registry(),
+        )
+    return _router_instance
+
+
+def initialize_router(keys: dict[str, str] | None = None, config: RouterConfig | None = None) -> LLMRouter:
+    """Initialize the global router instance with API keys."""
+    global _router_instance
+    router = LLMRouter(
+        config=config or RouterConfig(),
+        registry=get_registry(),
+    )
+    if keys:
+        # Initialize global client pool
+        router._clients["global"] = router._create_clients_for_keys(keys)
+    _router_instance = router
+    return router
