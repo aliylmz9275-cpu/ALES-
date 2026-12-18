@@ -224,6 +224,26 @@ def validate_bash_args(ctx: HookContext) -> HookResult:
     if any(lc in cmd.lower() for lc in long_commands):
         logger.warning("Long-running command detected: %s", cmd[:100])
 
+    # Block dangerous commands without explicit permission
+    dangerous_patterns = [
+        "rm -rf /",
+        "rm -rf /*",
+        "dd if=",
+        "mkfs.",
+        "fdisk",
+        "format ",
+        "shutdown",
+        "reboot",
+        "init 0",
+        "init 6",
+        ":(){ :|:& };:",  # fork bomb
+        "chmod -R 777 /",
+        "chown -R root:root /",
+    ]
+    for pattern in dangerous_patterns:
+        if pattern in cmd:
+            return HookResult(allowed=False, message=f"Dangerous command blocked: {pattern}")
+
     return HookResult()
 
 
@@ -239,11 +259,166 @@ def log_tool_result(ctx: HookContext, result: Any) -> HookResult:
 @hooks.post_tool
 def track_token_usage(ctx: HookContext, result: Any) -> HookResult:
     """Track token usage from tool results if present."""
-    # Tools can embed token info in result metadata
     if isinstance(result, dict) and "tokens" in result:
         tokens = result.get("tokens", {})
         logger.info("TOKENS: %s | session: %s", tokens, ctx.session_id)
     return HookResult()
+
+
+# ─── PLAN MODE HOOKS ────────────────────────────────────────────────
+
+@hooks.pre_turn
+async def plan_mode_pre_turn(ctx: HookContext, messages: list) -> list:
+    """Handle plan mode - present plan for approval before execution."""
+    # Check if there's a pending plan awaiting approval
+    from plan_mode import plan_manager, PlanStatus
+    if plan_manager._current_plan and plan_manager._current_plan.status == PlanStatus.PENDING:
+        # Present plan to user
+        plan = plan_manager._current_plan
+        plan_text = f"\n📋 **Execution Plan: {plan.goal}**\n\n"
+        for i, step in enumerate(plan.steps, 1):
+            tool_info = f" [{step.tool}]" if step.tool else ""
+            plan_text += f"{i}. {step.description}{tool_info}\n"
+
+        # Add plan as system message for this turn
+        messages.insert(-1, {  # Before user message
+            "role": "system",
+            "content": plan_text + "\nPlan awaiting approval. Use 'approve_plan' or 'reject_plan' tool."
+        })
+
+    return messages
+
+
+# ─── VERIFICATION HOOKS ──────────────────────────────────────────────
+
+@hooks.post_tool
+async def verification_post_tool(ctx: HookContext, result: Any) -> Any:
+    """Run verification checks after tool execution."""
+    from verification import verification_loop, create_default_verifications_for_task
+
+    # Auto-verify certain operations
+    if ctx.tool_name == "write_file":
+        path = ctx.args.get("path") or ctx.args.get("file_path", "")
+        if path:
+            checks = create_default_verifications_for_task("file_write", path=path)
+            if checks:
+                # Run async, don't block
+                asyncio.create_task(
+                    verification_loop.run_verifications(checks, ctx.session_id or "", None)
+                )
+
+    elif ctx.tool_name == "bash":
+        cmd = ctx.args.get("command", "")
+        # Verify test runs, builds, and destructive commands
+        if any(x in cmd.lower() for x in ["test", "pytest", "jest", "npm test", "cargo test", "go test"]):
+            checks = create_default_verifications_for_task("test_run", test_command=cmd)
+            if checks:
+                asyncio.create_task(
+                    verification_loop.run_verifications(checks, ctx.session_id or "", None)
+                )
+        elif any(x in cmd.lower() for x in ["build", "compile", "make", "npm run build"]):
+            checks = create_default_verifications_for_task("build", build_command=cmd)
+            if checks:
+                asyncio.create_task(
+                    verification_loop.run_verifications(checks, ctx.session_id or "", None)
+                )
+
+    return result
+
+
+@hooks.post_turn
+async def verification_post_turn(ctx: HookContext, messages: list, result: Any):
+    """Check if task is complete and run final verification."""
+    # If agent is about to respond without tool calls, verify completion
+    pass
+
+
+# ─── PROJECT MEMORY HOOKS ────────────────────────────────────────────
+
+@hooks.post_turn
+async def memory_post_turn(ctx: HookContext, messages: list, result: Any):
+    """Extract and store project memory from conversation."""
+    # Look for memory extraction patterns in the last assistant message
+    from project_memory import extract_memory_from_response, get_project_memory
+
+    for msg in reversed(messages):
+        if msg.get("role") == "assistant" and msg.get("content"):
+            entries = extract_memory_from_response(msg["content"], ctx.session_id or "")
+            if entries:
+                memory = get_project_memory()
+                for entry in entries:
+                    memory.set(entry.key, entry.value, entry.category, entry.tags)
+            break
+
+
+@hooks.on_session_start
+async def memory_session_start(ctx: HookContext):
+    """Load project memory on session start."""
+    from project_memory import get_project_memory
+    # Project memory will be loaded lazily when first accessed
+    pass
+
+
+# ─── CHECKPOINT HOOKS ────────────────────────────────────────────────
+
+@hooks.post_tool
+async def checkpoint_post_tool(ctx: HookContext, result: Any) -> Any:
+    """Auto-create checkpoints after significant changes."""
+    from checkpoints import get_checkpoint_manager
+
+    # Create checkpoint for file modifications and significant commands
+    if ctx.tool_name in ("write_file", "edit_file") and ctx.session_id:
+        path = ctx.args.get("path") or ctx.args.get("file_path", "")
+        manager = get_checkpoint_manager()
+        manager.create_checkpoint(
+            session_id=ctx.session_id,
+            label=f"{ctx.tool_name}: {path}",
+            cwd="",  # Would need actual cwd from session
+            message_count=ctx.turn
+        )
+
+    elif ctx.tool_name == "bash":
+        cmd = ctx.args.get("command", "")
+        if any(x in cmd.lower() for x in ["commit", "push", "merge", "rebase", "reset --hard"]):
+            manager = get_checkpoint_manager()
+            manager.create_checkpoint(
+                session_id=ctx.session_id,
+                label=f"bash: {cmd[:50]}",
+                cwd="",
+                message_count=ctx.turn
+            )
+
+    return result
+
+
+# ─── GIT AWARENESS HOOKS ────────────────────────────────────────────
+
+@hooks.pre_turn
+async def git_awareness_pre_turn(ctx: HookContext, messages: list) -> list:
+    """Inject git status into system prompt if in a git repo."""
+    from checkpoints import get_git_info
+    from tool_router import get_cwd
+
+    cwd = get_cwd()
+    if cwd:
+        info = get_git_info(cwd)
+        if info.is_repo:
+            git_context = f"\n[Git Status] Branch: {info.branch} | Commit: {info.commit}"
+            if info.staged_files:
+                git_context += f" | Staged: {len(info.staged_files)} files"
+            if info.unstaged_files:
+                git_context += f" | Unstaged: {len(info.unstaged_files)} files"
+            if info.untracked_files:
+                git_context += f" | Untracked: {len(info.untracked_files)} files"
+
+            # Add to last system message or create new one
+            for msg in reversed(messages):
+                if msg.get("role") == "system":
+                    if "[Git Status]" not in msg.get("content", ""):
+                        msg["content"] += git_context
+                    break
+
+    return messages
 
 
 # ─── UTILITY FUNCTIONS ────────────────────────────────────────────

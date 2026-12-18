@@ -113,6 +113,12 @@ from session_store import (
 )
 from tool_router import TOOLS, execute_tool, get_cwd, get_todos
 
+# Phase 3 imports
+from plan_mode import plan_manager, create_plan_from_goal, PlanStatus
+from verification import verification_loop, create_default_verifications_for_task, VerificationResult
+from project_memory import get_project_memory, reset_project_memory
+from checkpoints import get_checkpoint_manager, get_git_info, git_status_tool, git_diff_tool, git_log_tool, git_commit_tool, git_push_tool, git_branch_tool
+
 # Register auto-save hook
 register_auto_save_hook()
 
@@ -404,9 +410,15 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     if not cwd:
         cwd = get_cwd()
 
+    # Initialize Phase 3 components
+    project_memory = get_project_memory(cwd)
+    checkpoint_manager = get_checkpoint_manager()
+
+    # Build system prompt with project memory and CLAUDE.md
     system_prompt = (
         BASE_SYSTEM
         + load_ales_md(cwd)
+        + project_memory.get_context_for_agent()
         + f"\n\nCurrent working directory: {cwd}"
         + f"\nDate/time: {time.strftime('%Y-%m-%d %H:%M:%S')}"
     )
@@ -418,10 +430,27 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     messages.extend(conversation_history)
     messages.append({"role": "user", "content": user_message})
 
-    # Get initial model from router for ContextManager
+    # Get initial model from router for ContextManager and plan creation
     first_provider, first_client, first_model = await router.get_next_available()
     if not first_model:
         first_model = "gpt-4o-mini"  # fallback
+
+    # Check for plan mode trigger
+    plan_mode = False
+    if user_message.lower().startswith(("plan:", "plan mode:", "/plan")):
+        plan_mode = True
+        goal = user_message.split(":", 1)[1].strip() if ":" in user_message else user_message
+        yield {"type": "status", "content": f"📋 Plan modu: '{goal}' için plan oluşturuluyor..."}
+        plan = await create_plan_from_goal(goal, router, first_model, cwd)
+        plan_manager.set_current_plan(plan)
+        # Present plan for approval
+        plan_text = f"\n📋 **Execution Plan: {plan.goal}**\n\n"
+        for i, step in enumerate(plan.steps, 1):
+            tool_info = f" [{step.tool}]" if step.tool else ""
+            plan_text += f"{i}. {step.description}{tool_info}\n"
+        plan_text += "\nPlan hazır. Onaylamak için 'approve_plan' veya reddetmek için 'reject_plan' yazın."
+        yield {"type": "response", "content": plan_text}
+        return
 
     # Initialize context manager and loop guard
     context_mgr = ContextManager(model=first_model, compact_threshold=0.70, reserve_tokens=1024)
@@ -717,6 +746,30 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 if tool_executed:
                     loop_guard.record_tool_call(fn_name)
 
+                    # Run verification for this tool execution
+                    if session_id:
+                        checks = create_default_verifications_for_task(
+                            "file_write" if fn_name in ("write_file", "edit_file") else "bash_command",
+                            path=fn_args.get("path") or fn_args.get("file_path", ""),
+                            command=fn_args.get("command", ""),
+                        )
+                        if checks:
+                            # Run verification async (don't block the main loop)
+                            asyncio.create_task(
+                                verification_loop.run_verifications(checks, session_id, execute_tool)
+                            )
+
+                    # Create checkpoint for significant changes
+                    if fn_name in ("write_file", "edit_file", "bash") and session_id:
+                        cmd = fn_args.get("command", "") if fn_name == "bash" else ""
+                        path = fn_args.get("path") or fn_args.get("file_path", "")
+                        checkpoint_manager.create_checkpoint(
+                            session_id=session_id,
+                            label=f"{fn_name}: {path or cmd[:50]}",
+                            cwd=cwd,
+                            message_count=turn
+                        )
+
                 # Always append tool result as observation (even on error)
                 if tool_executed or observation:
                     messages.append({
@@ -727,6 +780,19 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
             # HOOK: post_turn
             await hooks.run_post_turn(session_id or "", turn, messages, None)
+
+            # Run end-of-turn verification if we have a plan
+            if plan_manager._current_plan and plan_manager._current_plan.status == PlanStatus.EXECUTING:
+                current_step = plan_manager._current_plan.steps[plan_manager._current_plan.current_step]
+                if current_step.status == "completed":
+                    # Move to next step or complete plan
+                    plan_manager._current_plan.current_step += 1
+                    if plan_manager._current_plan.current_step >= len(plan_manager._current_plan.steps):
+                        plan_manager._current_plan.status = PlanStatus.COMPLETED
+                        yield {"type": "status", "content": "✅ Plan execution completed"}
+                    else:
+                        next_step = plan_manager._current_plan.steps[plan_manager._current_plan.current_step]
+                        yield {"type": "status", "content": f"▶️ Next step: {next_step.description}"}
 
         except BaseException as e:  # noqa: BLE001
             # Router handles failover via circuit breaker; just record failure
