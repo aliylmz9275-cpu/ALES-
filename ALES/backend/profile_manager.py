@@ -39,6 +39,31 @@ from security.passwords import (
     verify_access_code,
 )
 
+# ─── ERİŞİM KODU YEDEĞİ (Render bedava katmanında disk sıfırlanır) ──
+# Render'ın ücretsiz katmanındaki dosya sistemi her yeniden başlatma /
+# uyandırma sonrasında sıfırlanır, bu yüzden SQLite'deki erişim kodları
+# silinebilir. ALES_ACCESS_KEY ortam değişkeni Render panelinde kalıcıdır
+# ve bu kod her zaman kabul edilir (veritabanına gerek duymadan).
+_ENV_ACCESS_CODE = os.environ.get("ALES_ACCESS_KEY", "").strip() or None
+
+
+def _env_profile(code: str) -> dict[str, Any] | None:
+    """ALES_ACCESS_KEY ile eşleşen kod için sentetik bir profil döner."""
+    if not _ENV_ACCESS_CODE or code != _ENV_ACCESS_CODE:
+        return None
+    return {
+        "ok": True,
+        "success": True,
+        "id": 0,
+        "name": "ALES",
+        "access_code": code,
+        "access_code_hash": "$env$",
+        "keys": {},
+        "updated_at": "",
+        "encrypted_keys": {},
+        "_env": True,
+    }
+
 # ─── DATABASE SCHEMA ───
 # Current schema version
 SCHEMA_VERSION = 2
@@ -542,6 +567,11 @@ def load_profile(access_code: str, include_encrypted: bool = False) -> dict[str,
                 profile_row = cursor.fetchone()
 
         if not profile_row:
+            # Render bedava katmanında veritabanı sıfırlanabilir; ortam
+            # değişkeninden gelen erişim kodu her zaman geçerli sayılır.
+            env_profile = _env_profile(code)
+            if env_profile:
+                return env_profile
             return {"ok": False, "success": False, "error": f"'{code}' koduna ait kayıtlı profil bulunamadı."}
 
         # Decrypt keys
@@ -675,7 +705,14 @@ def verify_access_code_for_profile(access_code: str) -> bool:
 
         # Check plaintext for unmigrated
         cursor.execute("SELECT 1 FROM profiles WHERE access_code = ?", (code,))
-        return cursor.fetchone() is not None
+        if cursor.fetchone() is not None:
+            return True
+
+        # Ortam değişkeni yedeği
+        if _ENV_ACCESS_CODE and code == _ENV_ACCESS_CODE:
+            return True
+
+        return False
 
 
 def get_profile_by_hash(access_code_hash: str) -> dict[str, Any] | None:

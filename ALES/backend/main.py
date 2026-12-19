@@ -1152,28 +1152,62 @@ async def auth_me(context: Annotated[UserContext, Depends(get_current_user_conte
 
 # ─── PROFILE ENDPOINTS (Protected) ───────────────────────────────
 @app.post("/api/profile/save")
-async def api_profile_save(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
-    """Save/update profile keys (requires authentication)."""
+async def api_profile_save(request: Request):
+    """Save/update profile keys. Access code in body IS the authenticator."""
     data = await request.json()
+    access_code = (data.get("access_code") or "").strip()
     name = (data.get("name") or "").strip()
     keys = data.get("keys", {})
 
+    if not access_code:
+        return JSONResponse(
+            {"success": False, "error": "Access code required"},
+            status_code=400,
+        )
+
     # Update profile in database
     result = profile_manager.save_profile(
-        access_code="",  # We use session's access_code_hash
+        access_code=access_code,
         name=name,
         keys=keys,
     )
 
-    if result.get("ok"):
-        # Update session with new encrypted keys
-        # Note: save_profile returns the plaintext access_code for the response
-        # but we need to update session with encrypted keys
-        # For now, reload profile to get encrypted keys
-        # (In practice, we'd return encrypted keys from save_profile)
-        pass
+    if not result.get("ok"):
+        return JSONResponse(
+            {"success": False, "error": result.get("error", "Failed to save profile")},
+            status_code=400,
+        )
 
     return result
+
+
+@app.post("/api/profile/load")
+async def api_profile_load(request: Request):
+    """Load a profile by access code. No session required (used for login)."""
+    data = await request.json()
+    access_code = (data.get("access_code") or "").strip()
+
+    if not access_code:
+        return JSONResponse(
+            {"success": False, "error": "Access code required"},
+            status_code=400,
+        )
+
+    profile = profile_manager.load_profile(access_code, include_encrypted=True)
+    if not profile.get("ok"):
+        return JSONResponse(
+            {"success": False, "error": "Invalid access code"},
+            status_code=401,
+        )
+
+    return {
+        "success": True,
+        "ok": True,
+        "id": profile["id"],
+        "name": profile["name"],
+        "access_code": profile["access_code"],
+        "encrypted_keys": profile.get("encrypted_keys", {}),
+    }
 
 
 @app.get("/api/profile/me")
