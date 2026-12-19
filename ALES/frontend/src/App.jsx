@@ -10,6 +10,7 @@ const WS_URL = isCloud ? window.location.origin.replace(/^http/, 'ws') + '/ws' :
 const ACCESS_CODE_KEY = 'ales_access_code'
 const CONV_STORAGE_KEY = 'ales_conversations_v2'
 const SETTINGS_STORAGE_KEY = 'ales_settings_v1'
+const DEFAULT_CONV_TITLE = 'YENI SOHBET'
 
 // Provider configuration
 const PROVIDERS = [
@@ -205,7 +206,7 @@ function SettingsModal({ accessCode, onClose }) {
   }
 
   const tabs = [
-    { id: 'providers', label: 'SAYACILAR' },
+    { id: 'providers', label: 'SAĞLAYICILAR' },
     { id: 'models', label: 'MODELLER & MODLAR' },
   ]
 
@@ -233,7 +234,7 @@ function SettingsModal({ accessCode, onClose }) {
                   BIRAKILAN ALANLAR GUNCELLENMEZ. ANAHTARLAR SUNUCU PROFINIZDE SIFRELI SAKLANIR.
                 </div>
                 {PROVIDERS.map(p => (
-                  <div key={p.id} className="sd-provider-chip" onClick={() => {}}>
+                  <div key={p.id} className="sd-provider-chip">
                     <div className={`sd-provider-dot ${showKey[p.key] ? 'ok' : 'warn'}`} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>
@@ -301,10 +302,9 @@ function SettingsModal({ accessCode, onClose }) {
 }
 
 // ─── TODO SIDEBAR (Skydive) ─────────────────────────────────────────────────
-function TodoSidebar({ todos, onClose }) {
+function TodoSidebar({ todos, doneTodos, onClose }) {
   const statusIcon = { pending: '○', in_progress: '◉', done: '✓' }
   const statusColor = { pending: 'var(--sd-text-dim)', in_progress: '#00f3ff', done: '#00ff88' }
-  const doneTodos = todos.filter(t => t.status === 'done').length
   return (
     <div className="sd-panel todo-panel" style={{ width: 300 }}>
       <div className="sd-panel-header">
@@ -418,7 +418,7 @@ export default function App() {
       const saved = JSON.parse(localStorage.getItem(CONV_STORAGE_KEY) || '[]')
       if (Array.isArray(saved) && saved.length > 0) return saved
     } catch {}
-    return [{ id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }]
+    return [{ id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }]
   })
   const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id)
 
@@ -469,7 +469,7 @@ export default function App() {
     setConversations(prev => prev.map(c => {
       if (c.id !== activeConvId) return c
       const nextMsgs = [...c.messages, msg]
-      const nextTitle = (c.title === 'YENI OTOM' && msg.role === 'user')
+      const nextTitle = (c.title === DEFAULT_CONV_TITLE && msg.role === 'user')
         ? msg.content.slice(0, 36) + (msg.content.length > 36 ? '…' : '')
         : c.title
       return { ...c, title: nextTitle, messages: nextMsgs }
@@ -587,7 +587,7 @@ export default function App() {
 
   const createNewChat = () => {
     const newId = `conv_${Date.now()}`
-    setConversations(prev => [{ id: newId, title: 'YENI OTOM', messages: [] }, ...prev])
+    setConversations(prev => [{ id: newId, title: DEFAULT_CONV_TITLE, messages: [] }, ...prev])
     setActiveConvId(newId)
     setTab('chat')
     liveStepsRef.current = []
@@ -603,7 +603,7 @@ export default function App() {
     setConversations(prev => {
       const next = prev.filter(c => c.id !== id)
       if (next.length === 0) {
-        const fresh = { id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }
+        const fresh = { id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }
         setActiveConvId(fresh.id); return [fresh]
       }
       if (activeConvId === id) setActiveConvId(next[0].id)
@@ -633,7 +633,7 @@ export default function App() {
     wsRef.current = null
     setAuthUser(null)
     setConnected(false)
-    setConversations([{ id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }])
+    setConversations([{ id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }])
     setActiveConvId(`conv_${Date.now()}`)
     setLiveSteps([])
     setAgentLog([])
@@ -650,7 +650,7 @@ export default function App() {
           <div className="sd-login-title">ALES CODE</div>
           <div className="sd-login-sub">OTURUM DOGRULANIYOR...</div>
         </div>
-        <div className="sd-power-meter"><div className="sd-power-fill" style={{ width: '70%' }} /></div>
+        <div className="sd-power-meter"><div className="sd-power-fill" style={{ width: connected ? '100%' : reconnecting ? '50%' : '0%' }} /></div>
       </div>
     </div>
   )
@@ -679,7 +679,7 @@ export default function App() {
             {sidebarOpen && <span className="sd-brand-name">ALES CODE</span>}
           </div>
           {sidebarOpen && (
-            <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ padding: '5px 10px', fontSize: 10, marginTop: 8, width: 'auto' }}>+ YENI OTOM</button>
+            <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ padding: '5px 10px', fontSize: 10, marginTop: 8, width: 'auto' }}>+ YENI SOHBET</button>
           )}
           <div className="sd-vitals" style={{ marginTop: 10 }}>
             <div className={`sd-vital ${connected ? 'on' : 'off'}`}><span className="sd-vital-dot" /></div>
@@ -841,7 +841,7 @@ export default function App() {
             )}
 
             {showTodos && (
-              <TodoSidebar todos={todos} onClose={() => setShowTodos(false)} />
+              <TodoSidebar todos={todos} doneTodos={doneTodos} onClose={() => setShowTodos(false)} />
             )}
           </div>
 

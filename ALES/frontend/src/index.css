@@ -617,6 +617,14 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); }
 .sd-terminal-time { color: var(--sd-text-dim); min-width: 52px; }
 .sd-terminal-tag { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; min-width: 64px; }
 
+/* Console line variants (color-coded ReAct steps) */
+.console-thought { color: #93c5fd; }
+.console-tool { color: var(--sd-accent); }
+.console-obs { color: var(--sd-ok); }
+.console-success { color: var(--sd-ok); font-weight: 700; }
+.console-status { color: #c084fc; }
+.console-denied { color: var(--sd-danger); }
+
 /* Provider chip */
 .sd-provider-chip {
   display: flex;
