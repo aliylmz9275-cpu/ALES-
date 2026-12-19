@@ -202,8 +202,9 @@ class ProviderClient:
                 self._request_count += 1
                 self._last_used = time.time()
 
+                create_model = kwargs.pop("model", self.model)
                 response = await self.client.chat.completions.create(
-                    model=self.model,
+                    model=create_model,
                     **kwargs,
                 )
 
