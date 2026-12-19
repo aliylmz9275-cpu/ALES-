@@ -922,12 +922,9 @@ from security.auth import UserContext
 
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status(context: Annotated[UserContext, Depends(get_current_user_context)]):
-    # Use router to get available providers
-    if context.session_id:
-        router = await _create_session_router(context.session_id)
-    else:
-        router = _get_router()
+async def status():
+    # Health check — no session required (Render calls this unauthenticated)
+    router = _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
     return {
@@ -935,7 +932,7 @@ async def status(context: Annotated[UserContext, Depends(get_current_user_contex
         "version": "8.0",
         "providers": available,
         "has_keys": len(available) > 0,
-        "cwd": context.cwd,
+        "cwd": get_cwd(),
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
