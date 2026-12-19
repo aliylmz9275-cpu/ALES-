@@ -396,14 +396,248 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); }
 .rounded-lg { border-radius: var(--radius-lg); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ─── RESPONSIVE ───────────────────────────────────────────────────── */
-@media (max-width: 1024px) { .hide-lg { display: none !important; } }
-@media (max-width: 768px) {
-  .hide-md { display: none !important; }
-  .stack-md { flex-direction: column !important; }
-  .full-md { width: 100% !important; }
+/* ════════════════════════════════════════════════════════════════════
+   SKYDIVE — High-Energy Power UI Extensions
+   Sert, yüksek kontrast, yuvarlatmasız, adrenalin dolu
+   ════════════════════════════════════════════════════════════════════ */
+
+/* Skydive Palette */
+:root {
+  --sd-canvas: #050507;
+  --sd-surface: #0d0d10;
+  --sd-surface-elevated: #141419;
+  --sd-border: rgba(0, 243, 255, 0.18);
+  --sd-border-dim: rgba(0, 243, 255, 0.06);
+  --sd-accent: #00f3ff;
+  --sd-accent-dim: rgba(0, 243, 255, 0.15);
+  --sd-warn: #ff9900;
+  --sd-warn-dim: rgba(255, 153, 0, 0.15);
+  --sd-danger: #ff0055;
+  --sd-danger-dim: rgba(255, 0, 85, 0.15);
+  --sd-ok: #00ff88;
+  --sd-text-dim: #6b6b7a;
+  --sd-glow: 0 0 24px rgba(0, 243, 255, 0.35);
+  --sd-glow-warn: 0 0 24px rgba(255, 153, 0, 0.35);
+  --sd-radius: 4px;
+  --sd-transition: 100ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
-@media (max-width: 480px) {
-  .hide-sm { display: none !important; }
-  :root { --text-base: 13px; --text-sm: 12px; --text-xs: 10px; }
+
+/* Power Meter Bar */
+.sd-power-meter {
+  width: 100%;
+  height: 6px;
+  background: rgba(255,255,255,0.04);
+  border-radius: var(--sd-radius);
+  overflow: hidden;
+  border: 1px solid var(--sd-border-dim);
+  margin-top: 6px;
+}
+.sd-power-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--sd-accent), var(--sd-warn));
+  border-radius: var(--sd-radius);
+  box-shadow: var(--sd-glow);
+  transition: width var(--sd-transition);
+}
+
+/* System Vitals Chip */
+.sd-vitals {
+  display: flex;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.sd-vital {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border-dim);
+  border-radius: var(--sd-radius);
+  color: var(--text-secondary);
+}
+.sd-vital.on { color: var(--sd-ok); border-color: rgba(0,255,136,0.25); }
+.sd-vital.warn { color: var(--sd-warn); border-color: rgba(255,153,0,0.25); }
+.sd-vital.off { color: var(--sd-danger); border-color: rgba(255,0,85,0.25); }
+.sd-vital-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  box-shadow: 0 0 0 rgba(255,255,255,0);
+}
+.sd-vital.on .sd-vital-dot { background: var(--sd-ok); box-shadow: var(--sd-glow); }
+.sd-vital.warn .sd-vital-dot { background: var(--sd-warn); box-shadow: var(--sd-glow-warn); }
+.sd-vital.off .sd-vital-dot { background: var(--sd-danger); }
+
+/* Skydive Panel */
+.sd-panel {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border-dim);
+  border-radius: var(--sd-radius);
+  box-shadow: var(--shadow-md);
+}
+.sd-panel-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--sd-border-dim);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sd-panel-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sd-accent);
+}
+
+/* Skydive Button */
+.sd-btn {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  border-radius: var(--sd-radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all var(--sd-transition);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sd-btn-primary {
+  background: var(--sd-accent);
+  color: #000;
+  border-color: var(--sd-accent);
+}
+.sd-btn-primary:hover:not(:disabled) {
+  background: #fff;
+  box-shadow: var(--sd-glow);
+  transform: translateY(-1px);
+}
+.sd-btn-ghost {
+  background: transparent;
+  color: var(--sd-accent);
+  border-color: var(--sd-border);
+}
+.sd-btn-ghost:hover:not(:disabled) {
+  background: var(--sd-accent-dim);
+  border-color: var(--sd-accent);
+  color: #fff;
+}
+.sd-btn-danger {
+  background: transparent;
+  color: var(--sd-danger);
+  border-color: var(--sd-border-dim);
+}
+.sd-btn-danger:hover:not(:disabled) {
+  background: var(--sd-danger-dim);
+  border-color: var(--sd-danger);
+  color: #fff;
+}
+.sd-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Skydive Input */
+.sd-input {
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border-dim);
+  border-radius: var(--sd-radius);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  transition: all var(--sd-transition);
+}
+.sd-input:focus {
+  border-color: var(--sd-accent);
+  box-shadow: 0 0 0 3px var(--sd-accent-dim);
+  outline: none;
+}
+.sd-input::placeholder { color: var(--sd-text-dim); }
+
+/* Skydive Badge */
+.sd-badge {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--sd-radius);
+  border: 1px solid;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.sd-badge-ok { background: rgba(0,255,136,0.12); color: var(--sd-ok); border-color: rgba(0,255,136,0.3); }
+.sd-badge-warn { background: rgba(255,153,0,0.12); color: var(--sd-warn); border-color: rgba(255,153,0,0.3); }
+.sd-badge-danger { background: rgba(255,0,85,0.12); color: var(--sd-danger); border-color: rgba(255,0,85,0.3); }
+.sd-badge-neutral { background: rgba(255,255,255,0.04); color: var(--sd-text-dim); border-color: var(--sd-border-dim); }
+
+/* Skydive Card */
+.sd-card {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border-dim);
+  border-radius: var(--sd-radius);
+  padding: 14px;
+}
+
+/* Reconnect / status banner */
+.sd-status-banner {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  padding: 6px 16px;
+  background: var(--sd-warn-dim);
+  border-bottom: 1px solid rgba(255,153,0,0.3);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-align: center;
+  z-index: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  display: none;
+}
+.sd-status-banner.show { display: block; }
+.sd-status-banner.error { background: var(--sd-danger-dim); border-bottom-color: rgba(255,0,85,0.3); color: #fff; }
+
+/* Terminal console line */
+.sd-terminal-line {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  padding: 2px 6px;
+  border-bottom: 1px solid rgba(255,255,255,0.02);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.sd-terminal-time { color: var(--sd-text-dim); min-width: 52px; }
+.sd-terminal-tag { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; min-width: 64px; }
+
+/* Provider chip */
+.sd-provider-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border-dim);
+  border-radius: var(--sd-radius);
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: all var(--sd-transition);
+}
+.sd-provider-chip:hover { border-color: var(--sd-accent); background: var(--sd-accent-dim); }
+.sd-provider-chip.active { border-color: var(--sd-accent); background: var(--sd-accent-dim); }
+.sd-provider-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sd-text-dim); }
+.sd-provider-dot.ok { background: var(--sd-ok); box-shadow: 0 0 8px var(--sd-ok); }
+.sd-provider-dot.warn { background: var(--sd-warn); box-shadow: 0 0 8px var(--sd-warn); }
+
+/* Responsive overrides */
+@media (max-width: 768px) {
+  .sd-vitals { gap: 6px; }
+  .sd-vital { padding: 3px 8px; font-size: 10px; }
 }

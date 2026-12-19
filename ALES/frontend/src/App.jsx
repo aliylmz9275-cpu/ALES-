@@ -13,24 +13,24 @@ const SETTINGS_STORAGE_KEY = 'ales_settings_v1'
 
 // Provider configuration
 const PROVIDERS = [
-  { id: 'groq', name: 'Groq', key: 'groq_key', placeholder: 'gsk_...', free: true, models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b'] },
-  { id: 'gemini', name: 'Gemini', key: 'gemini_key', placeholder: 'AIza...', free: true, models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'] },
-  { id: 'openrouter', name: 'OpenRouter', key: 'openrouter_key', placeholder: 'sk-or-...', free: true, models: ['qwen/qwen3-72b', 'qwen/qwen3-32b', 'google/gemini-flash-1.5', 'meta-llama/llama-3.1-70b'] },
+  { id: 'groq', name: 'GROQ', key: 'groq_key', placeholder: 'gsk_...', free: true, models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b'] },
+  { id: 'gemini', name: 'GEMINI', key: 'gemini_key', placeholder: 'AIza...', free: true, models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'] },
+  { id: 'openrouter', name: 'OPENROUTER', key: 'openrouter_key', placeholder: 'sk-or-...', free: true, models: ['qwen/qwen3-72b', 'qwen/qwen3-32b', 'google/gemini-flash-1.5', 'meta-llama/llama-3.1-70b'] },
   { id: 'nvidia', name: 'NVIDIA NIM', key: 'nvidia_key', placeholder: 'nvapi-...', free: true, models: ['nvidia/llama-3.1-nemotron-70b-instruct', 'nvidia/nemotron-3-ultra'] },
-  { id: 'cerebras', name: 'Cerebras', key: 'cerebras_key', placeholder: 'csk-...', free: true, models: ['llama3.1-70b', 'llama3.1-8b'] },
-  { id: 'sambanova', name: 'SambaNova', key: 'sambanova_key', placeholder: 'sn-...', free: true, models: ['Meta-Llama-3.1-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'] },
-  { id: 'openai', name: 'OpenAI', key: 'openai_key', placeholder: 'sk-...', free: false, models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'] },
+  { id: 'cerebras', name: 'CEREBRAS', key: 'cerebras_key', placeholder: 'csk-...', free: true, models: ['llama3.1-70b', 'llama3.1-8b'] },
+  { id: 'sambanova', name: 'SAMBANOVA', key: 'sambanova_key', placeholder: 'sn-...', free: true, models: ['Meta-Llama-3.1-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'] },
+  { id: 'openai', name: 'OPENAI', key: 'openai_key', placeholder: 'sk-...', free: false, models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'] },
 ]
 
 const MODES = [
-  { id: 'task', label: 'Task', desc: 'Maksimum hız. Cerebras + Groq (küçük/hızlı modeller).', chain: ['fast', 'fallback'], fastPath: true },
-  { id: 'cheat', label: 'Cheat', desc: 'DeepSeek V4 birincil. Görsel→Gemini, Kod→Qwen.', chain: ['unrestricted', 'fallback'], fastPath: true },
-  { id: 'auto', label: 'Auto', desc: 'Görev tipine göre uzman modele yönlendir (varsayılan).', chain: ['fast', 'fallback'], fastPath: true },
-  { id: 'multi', label: 'Multi', desc: '3-5 modeli aynı anda çağır, en hızlı/en iyi yanıtı seç.', chain: ['fast', 'fallback', 'code', 'vision'], fastPath: true, multi: true },
-  { id: 'performance', label: 'Performance', desc: 'Ağır yerel modülleri kapat; bulut API\'lere kaydır.', chain: ['fast', 'fallback'], fastPath: true },
-  { id: 'heavy', label: 'Heavy', desc: 'En güçlü modeller paralel. Fast Path kapalı. Meclis otomatik açık.', chain: ['heavy', 'unrestricted', 'vision'], fastPath: false, multi: true },
-  { id: 'council', label: 'Council', desc: 'LLM Meclisi: 6 modele kadar aynı anda sorulur, hakim modele değerlendirilir.', chain: ['heavy', 'unrestricted', 'fallback'], fastPath: false, multi: true },
-  { id: 'big_ales', label: 'Big ALES', desc: 'Büyük orkestrator (Puter üzerinden, API ANAHTARI GEREKMEZ).', chain: ['fast', 'fallback'], fastPath: false },
+  { id: 'task', label: 'TASK', desc: 'Maksimum hız. Cerebras + Groq (küçük/hızlı modeller).', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'cheat', label: 'CHEAT', desc: 'DeepSeek V4 birincil. Görsel→Gemini, Kod→Qwen.', chain: ['unrestricted', 'fallback'], fastPath: true },
+  { id: 'auto', label: 'AUTO', desc: 'Görev tipine göre uzman modele yönlendir (varsayılan).', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'multi', label: 'MULTI', desc: '3-5 modeli aynı anda çağır, en hızlı/en iyi yanıtı seç.', chain: ['fast', 'fallback', 'code', 'vision'], fastPath: true, multi: true },
+  { id: 'performance', label: 'PERFORMANCE', desc: 'Ağır yerel modülleri kapat; bulut API\'lere kaydır.', chain: ['fast', 'fallback'], fastPath: true },
+  { id: 'heavy', label: 'HEAVY', desc: 'En güçlü modeller paralel. Fast Path kapalı. Meclis otomatik açık.', chain: ['heavy', 'unrestricted', 'vision'], fastPath: false, multi: true },
+  { id: 'council', label: 'COUNCIL', desc: 'LLM Meclisi: 6 modele kadar aynı anda sorulur, hakim modele değerlendirilir.', chain: ['heavy', 'unrestricted', 'fallback'], fastPath: false, multi: true },
+  { id: 'big_ales', label: 'BIG ALES', desc: 'Büyük orkestrator (Puter üzerinden, API ANAHTARI GEREKMEZ).', chain: ['fast', 'fallback'], fastPath: false },
 ]
 
 function authFetch(url, opts = {}) {
@@ -40,39 +40,30 @@ function authFetch(url, opts = {}) {
 // Safe markdown rendering - minimal subset, no HTML passthrough
 function renderMarkdown(text) {
   if (!text) return ''
-  // Escape HTML first
   const escaped = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;')
-  // Code blocks (```lang\ncode\n```)
   let html = escaped.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) =>
     `<pre class="md-code-block"><code class="language-${lang || ''}">${code}</code></pre>`
   )
-  // Inline code (`code`)
   html = html.replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>')
-  // Bold (**text** or __text__)
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>')
-  // Italic (*text* or _text_)
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   html = html.replace(/_([^_]+)_/g, '<em>$1</em>')
-  // Strikethrough (~~text~~)
   html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>')
-  // Headers (# ## ###)
   html = html.replace(/^### (.*$)/gm, '<h3>$1</h3>')
   html = html.replace(/^## (.*$)/gm, '<h2>$1</h2>')
   html = html.replace(/^# (.*$)/gm, '<h1>$1</h1>')
-  // Links [text](url)
   html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-  // Line breaks
   html = html.replace(/\n/g, '<br>')
   return html
 }
 
-// ─── LOGIN SCREEN ────────────────────────────────────────────────
+// ─── LOGIN SCREEN (Skydive) ────────────────────────────────────────────────
 function LoginScreen({ onAuthenticated }) {
   const [accessCode, setAccessCode] = useState('')
   const [registerMode, setRegisterMode] = useState(false)
@@ -84,7 +75,7 @@ function LoginScreen({ onAuthenticated }) {
   const handleLogin = async (e) => {
     e.preventDefault()
     const code = accessCode.trim()
-    if (!code) { setError('Lütfen erişim kodunuzu girin.'); return }
+    if (!code) { setError('ERISIM KODU GIRINIZ.'); return }
     setLoading(true); setError('')
     try {
       if (registerMode) {
@@ -96,8 +87,8 @@ function LoginScreen({ onAuthenticated }) {
         const data = await res.json()
         if (data.ok || data.success) {
           localStorage.setItem(ACCESS_CODE_KEY, code)
-          onAuthenticated({ access_code: code, name: data.name || `Profil_${code}` })
-        } else { setError(data.error || 'Profil oluşturulamadı.') }
+          onAuthenticated({ access_code: code, name: data.name || `PROFIL_${code}` })
+        } else { setError(data.error || 'PROFIL OLUSTURULAMADI.') }
       } else {
         const res = await authFetch(`${API_URL}/api/profile/load`, {
           method: 'POST',
@@ -107,76 +98,78 @@ function LoginScreen({ onAuthenticated }) {
         const data = await res.json()
         if (res.ok && (data.success || data.ok)) {
           localStorage.setItem(ACCESS_CODE_KEY, code)
-          onAuthenticated({ access_code: code, name: data.name || `Profil_${code}` })
-        } else { setError(data.error || 'Geçersiz erişim kodu.') }
+          onAuthenticated({ access_code: code, name: data.name || `PROFIL_${code}` })
+        } else { setError(data.error || 'GECERSIZ ERISIM KODU.') }
       }
-    } catch { setError('Sunucuya bağlanılamadı.') }
+    } catch { setError('SUNUCUYA BAGLANILAMADI.') }
     finally { setLoading(false) }
   }
 
   return (
-    <div className="auth-wrapper">
-      <form className="auth-card" onSubmit={handleLogin}>
-        <div className="auth-brand">
-          <div className="auth-logo">A</div>
-          <div className="auth-title">ALES Code</div>
-          <div className="auth-subtitle">
-            {registerMode ? 'Yeni profil oluşturun.' : 'Erişim kodunuzla giriş yapın.'}
-          </div>
+    <div className="sd-login">
+      <div className="sd-login-panel sd-card">
+        <div className="sd-login-header">
+          <div className="sd-login-mark">A</div>
+          <div className="sd-login-title">ALES CODE</div>
+          <div className="sd-login-sub">{registerMode ? 'YENI PROFIL OLUSTURUN.' : 'ERISIM KODUNUZLA GIRIS YAPINIZ.'}</div>
         </div>
-        <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="form-group">
-            <label className="form-label">Erişim Kodu</label>
-            <input type="password" className="input-field" placeholder="Erişim kodunuz..."
+            <label className="form-label">ERISIM KODU</label>
+            <input className="sd-input" type="password" placeholder="Erisim kodunuz..."
               value={accessCode} onChange={e => setAccessCode(e.target.value)} autoFocus />
           </div>
           {registerMode && (<>
             <div className="form-group">
-              <label className="form-label">Groq API Key</label>
-              <input type="password" className="input-field" placeholder="gsk_..."
+              <label className="form-label">GROQ API KEY</label>
+              <input className="sd-input" type="password" placeholder="gsk_..."
                 value={groqKey} onChange={e => setGroqKey(e.target.value)} />
             </div>
             <div className="form-group">
-              <label className="form-label">Gemini API Key</label>
-              <input type="password" className="input-field" placeholder="AIza..."
+              <label className="form-label">GEMINI API KEY</label>
+              <input className="sd-input" type="password" placeholder="AIza..."
                 value={geminiKey} onChange={e => setGeminiKey(e.target.value)} />
             </div>
           </>)}
         </div>
-        {error && <div className="auth-error">{error}</div>}
-        <button type="submit" className="btn btn-primary" disabled={loading || !accessCode.trim()} style={{width:'100%',padding:'11px 16px'}}>
-          {loading ? 'Doğrulanıyor...' : registerMode ? 'Profil Oluştur' : 'Giriş Yap'}
+        {error && <div className="sd-badge sd-badge-danger" style={{ marginBottom: 10 }}>{error}</div>}
+        <button type="submit" className="sd-btn sd-btn-primary" disabled={loading || !accessCode.trim()} style={{ width: '100%' }}>
+          {loading ? 'DOGRULANIYOR...' : registerMode ? 'PROFIL OLUSTUR' : 'GIRIS YAP'}
         </button>
-        <button type="button" className="auth-link" onClick={() => { setRegisterMode(!registerMode); setError('') }}>
-          {registerMode ? '← Zaten erişim kodum var' : 'Yeni erişim kodu oluştur'}
+        <button type="button" className="sd-btn sd-btn-ghost" style={{ width: '100%', marginTop: 8 }}
+          onClick={() => { setRegisterMode(!registerMode); setError('') }}>
+          {registerMode ? '← ZATON KODUM VAR' : 'YENI ERISIM KODU OLUSTUR'}
         </button>
-      </form>
+      </div>
     </div>
   )
 }
 
-// ─── PERMISSION MODAL ────────────────────────────────────────────
+// ─── PERMISSION MODAL (Skydive) ────────────────────────────────────────────
 function PermissionModal({ command, onAllow, onDeny }) {
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card">
-        <div className="modal-header">
-          <div className="modal-title" style={{ color:'#fb923c' }}>⚠️ İzin Gerekli</div>
+    <div className="modal-backdrop sd-modal">
+      <div className="sd-card sd-permission-card">
+        <div className="sd-panel-header">
+          <div className="sd-panel-title">IZIN GEREKLI</div>
+          <div className="sd-badge sd-badge-danger">TERMINAL RISKI</div>
         </div>
-        <div style={{ fontSize:13, color:'var(--text-secondary)', marginBottom:12 }}>
-          ALES potansiyel olarak riskli bir terminal komutu çalıştırmak istiyor:
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, fontFamily: 'var(--font-mono)' }}>
+          ALES riskli bir terminal komutu calistirmak istiyor:
         </div>
-        <div className="perm-command">{command}</div>
-        <div style={{ display:'flex', gap:10, justifyContent:'flex-end', marginTop:16 }}>
-          <button className="btn btn-secondary" onClick={onDeny}>🚫 Reddet</button>
-          <button className="btn btn-primary" onClick={onAllow}>✅ İzin Ver</button>
+        <div className="sd-input" style={{ fontSize: 11, padding: 8, whiteSpace: 'pre-wrap', wordBreak: 'break-all', marginBottom: 12 }}>
+          {command}
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="sd-btn sd-btn-ghost" onClick={onDeny} style={{ flex: 1 }}>🚫 REDDET</button>
+          <button className="sd-btn sd-btn-primary" onClick={onAllow} style={{ flex: 1 }}>✅ IZIN VER</button>
         </div>
       </div>
     </div>
   )
 }
 
-// ─── SETTINGS MODAL ──────────────────────────────────────────────
+// ─── SETTINGS MODAL (Skydive) ──────────────────────────────────────────────
 function SettingsModal({ accessCode, onClose }) {
   const [activeTab, setActiveTab] = useState('providers')
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
@@ -185,7 +178,6 @@ function SettingsModal({ accessCode, onClose }) {
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
   const [showKey, setShowKey] = useState({})
-  const [advanced, setAdvanced] = useState(false)
 
   const handleSave = async (e) => {
     e.preventDefault(); setSaving(true); setMsg('')
@@ -206,202 +198,148 @@ function SettingsModal({ accessCode, onClose }) {
           body: JSON.stringify(configData)
         })
       }
-      setMsg('✅ Ayarlar kaydedildi.')
+      setMsg('✅ AYARLAR KAYDEDILDI.')
       setKeys({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
-    } catch { setMsg('❌ Kaydetme hatası.') }
+    } catch { setMsg('❌ KAYIT HATASI.') }
     finally { setSaving(false) }
   }
 
   const tabs = [
-    { id: 'providers', label: '🔑 Sağlayıcılar' },
-    { id: 'models', label: '🤖 Modeller & Modlar' },
-    { id: 'advanced', label: '⚙️ Gelişmiş' },
+    { id: 'providers', label: 'SAYACILAR' },
+    { id: 'models', label: 'MODELLER & MODLAR' },
   ]
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={e => e.stopPropagation()} style={{ maxWidth:600, maxHeight:'90vh' }}>
-        <div className="modal-header">
-          <div>
-            <div className="modal-title">Ayarlar</div>
-            <div style={{ fontSize:12, color:'var(--text-muted)', marginTop:2 }}>
-              API anahtarları sunucu profilinizde şifreli saklanır.
-            </div>
-          </div>
-          <button className="btn btn-ghost" onClick={onClose} style={{ padding:'6px 10px' }}>✕</button>
+    <div className="modal-backdrop sd-modal" onClick={onClose}>
+      <div className="sd-card" style={{ maxWidth: 620, maxHeight: '92vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+        <div className="sd-panel-header">
+          <div className="sd-panel-title">AYARLAR</div>
+          <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 11 }}>✕</button>
         </div>
-
-        {/* Tab Navigation */}
-        <div className="settings-tabs" style={{ display:'flex', gap:4, borderBottom:'1px solid var(--border-subtle)', paddingBottom:8, marginBottom:8 }}>
+        <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--sd-border-dim)', marginBottom: 8 }}>
           {tabs.map(t => (
-            <button key={t.id} type="button" className={`btn ${activeTab === t.id ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setActiveTab(t.id)} style={{ padding:'6px 12px', fontSize:12 }}>
+            <button key={t.id} type="button" className={`sd-btn ${activeTab === t.id ? 'sd-btn-primary' : 'sd-btn-ghost'}`}
+              onClick={() => setActiveTab(t.id)} style={{ flex: 1, padding: '6px 8px', fontSize: 11, textAlign: 'left' }}>
               {t.label}
             </button>
           ))}
         </div>
+        <div style={{ overflowY: 'auto', padding: 10, flex: 1 }}>
+          <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
-        <form onSubmit={handleSave} style={{ display:'flex', flexDirection:'column', gap:12 }}>
-
-          {/* PROVIDERS TAB */}
-          {activeTab === 'providers' && (
-            <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-              <div style={{ fontSize:12, color:'var(--text-muted)', padding:'0 4px' }}>
-                Boş bırakılan alanlar güncellenmez. Mevcut anahtarlar maskelenmiş gösterilir.
-              </div>
-              {PROVIDERS.map(p => (
-                <div key={p.id} className="form-group" style={{ position:'relative' }}>
-                  <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
-                    {p.name} {p.free && <span style={{fontSize:10, background:'var(--success)', color:'#000', padding:'1px 5px', borderRadius:999}}>ÜCRETSİZ</span>}
-                  </label>
-                  <div style={{ display:'flex', gap:8 }}>
-                    <input
-                      type={showKey[p.key] ? 'text' : 'password'}
-                      className="input-field"
-                      placeholder={`Yeni anahtar (${p.placeholder})`}
-                      value={keys[p.key]}
-                      onChange={e => setKeys(prev => ({ ...prev, [p.key]: e.target.value }))}
-                      style={{ flex:1 }}
-                    />
-                    <button type="button" className="btn btn-ghost"
-                      onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
-                      style={{ padding:'6px 10px', whiteSpace:'nowrap' }}>
-                      {showKey[p.key] ? '🙈' : '👁️'}
-                    </button>
+            {activeTab === 'providers' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }}>
+                  BIRAKILAN ALANLAR GUNCELLENMEZ. ANAHTARLAR SUNUCU PROFINIZDE SIFRELI SAKLANIR.
+                </div>
+                {PROVIDERS.map(p => (
+                  <div key={p.id} className="sd-provider-chip" onClick={() => {}}>
+                    <div className={`sd-provider-dot ${showKey[p.key] ? 'ok' : 'warn'}`} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>
+                        {p.name} {p.free && <span style={{ fontSize: 9, background: 'var(--sd-ok)', color: '#000', padding: '1px 4px', borderRadius: 3, marginLeft: 6 }}>UCRETSIZ</span>}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 2 }}>{p.models.slice(0, 3).join(', ')}...</div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type={showKey[p.key] ? 'text' : 'password'}
+                        className="sd-input"
+                        style={{ width: 150, fontSize: 10 }}
+                        placeholder={p.placeholder}
+                        value={keys[p.key]}
+                        onChange={e => setKeys(prev => ({ ...prev, [p.key]: e.target.value }))}
+                      />
+                      <button type="button" className="sd-btn sd-btn-ghost"
+                        onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
+                        style={{ padding: '4px 8px', fontSize: 10 }}>
+                        {showKey[p.key] ? '🙈' : '👁️'}
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:4 }}>
-                    Popüler modeller: {p.models.slice(0,3).join(', ')}{p.models.length > 3 ? '...' : ''}
+                ))}
+              </div>
+            )}
+
+            {activeTab === 'models' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div>
+                  <label className="form-label">CALISMA MODU</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 6 }}>
+                    {MODES.map(m => (
+                      <button key={m.id} type="button"
+                        className={`sd-btn ${mode === m.id ? 'sd-btn-primary' : 'sd-btn-ghost'}`}
+                        onClick={() => setMode(m.id)}
+                        style={{ padding: '8px 10px', textAlign: 'left', fontSize: 10, minHeight: 52, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
+                        <div style={{ fontWeight: 700, letterSpacing: '0.05em' }}>{m.label}</div>
+                        <div style={{ fontSize: 9, color: 'var(--sd-text-dim)', marginTop: 1 }}>{m.desc}</div>
+                      </button>
+                    ))}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-
-          {/* MODELS & MODES TAB */}
-          {activeTab === 'models' && (
-            <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
-              <div>
-                <label className="form-label">Çalışma Modu</label>
-                <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(140px, 1fr))', gap:8 }}>
-                  {MODES.map(m => (
-                    <button key={m.id} type="button"
-                      className={`btn ${mode === m.id ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => setMode(m.id)}
-                      style={{ padding:'10px 12px', textAlign:'left', minHeight:60, display:'flex', flexDirection:'column', justifyContent:'center' }}>
-                      <div style={{ fontWeight:600, fontSize:13 }}>{m.label}</div>
-                      <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:2 }}>{m.desc}</div>
-                    </button>
-                  ))}
+                <div className="form-group">
+                  <label className="form-label">OZEL MODEL (OPSIYONEL)</label>
+                  <input type="text" className="sd-input" placeholder="orn: qwen/qwen3-72b, llama-3.3-70b-versatile, gemini-2.0-flash..."
+                    value={customModel} onChange={e => setCustomModel(e.target.value)} />
+                  <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 3, fontFamily: 'var(--font-mono)' }}>
+                    BIRAKILIRSA MODUN VARSAYILAN ZINCIRI KULLANILIR. SAYACI/MODEL FORMATINDA YAZIN.
+                  </div>
                 </div>
               </div>
+            )}
 
-              <div className="form-group">
-                <label className="form-label">Özel Model (Opsiyonel)</label>
-                <input type="text" className="input-field" placeholder="örn: qwen/qwen3-72b, llama-3.3-70b-versatile, gemini-2.0-flash..."
-                  value={customModel} onChange={e => setCustomModel(e.target.value)} />
-                <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:4 }}>
-                  Boş bırakılırsa modun varsayılan zinciri kullanılır. Sağlayıcı/model formatında yazın.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ADVANCED TAB */}
-          {activeTab === 'advanced' && (
-            <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
-              <div className="form-group">
-                <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
-                  <input type="checkbox" checked={advanced} onChange={e => setAdvanced(e.target.checked)} />
-                  Gelişmiş ayarları göster
-                </label>
-              </div>
-
-              {advanced && (
-                <>
-                  <div className="form-group">
-                    <label className="form-label">Maksimum Tur (Agent Döngüsü)</label>
-                    <input type="number" className="input-field" min="5" max="50" value="15" readOnly />
-                    <div style={{ fontSize:11, color:'var(--text-muted)' }}>Sunucu tarafında ayarlanır (MAX_AGENT_TURNS = 15)</div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Auto-Compact Eşiği</label>
-                    <input type="range" className="input-field" min="50" max="90" value="70" readOnly />
-                    <div style={{ fontSize:11, color:'var(--text-muted)' }}>Bağlam penceresinin %70'inde otomatik sıkıştırma</div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
-                      <input type="checkbox" defaultChecked readOnly />
-                      Hata ayıklama logları (Backend)
-                    </label>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
-                      <input type="checkbox" defaultChecked readOnly />
-                      Token kullanım takibi
-                    </label>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label" style={{ display:'flex', alignItems:'center', gap:8 }}>
-                      <input type="checkbox" readOnly />
-                      Otomatik oturum kaydetme (session_store)
-                    </label>
-                  </div>
-
-                  <div style={{ padding:12, background:'rgba(59,130,246,0.1)', border:'1px solid rgba(59,130,246,0.3)', borderRadius:8, fontSize:12, color:'#93c5fd' }}>
-                    <strong>ℹ️ Not:</strong> Gelişmiş ayarların çoğu backend config.json / environment variables üzerinden yapılandırılır.
-                    Sunucu yöneticisi ALES_ACCESS_KEY, CORS origins, rate limitler gibi ayarları .env dosyasından yönetir.
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {msg && <div style={{ fontSize:12, color: msg.startsWith('✅') ? 'var(--success)' : 'var(--danger)', padding:'8px 12px', background: msg.startsWith('✅') ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', borderRadius:6 }}>{msg}</div>}
-          <div style={{ display:'flex', justifyContent:'flex-end', gap:10, marginTop:6 }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>Kapat</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
-
-// ─── TODO SIDEBAR ─────────────────────────────────────────────────
-function TodoSidebar({ todos, onClose }) {
-  const statusIcon = { pending:'○', in_progress:'◉', done:'✓' }
-  const statusColor = { pending:'var(--text-muted)', in_progress:'#60a5fa', done:'var(--success)' }
-  return (
-    <div className="todo-panel">
-      <div className="todo-header">
-        <span>📋 Görev Listesi</span>
-        <button className="btn btn-ghost" onClick={onClose} style={{ padding:'2px 8px', fontSize:12 }}>✕</button>
-      </div>
-      {todos.length === 0 ? (
-        <div className="todo-empty">Henüz görev yok.<br/>Ajandan todo_write çağrısı bekleniyor.</div>
-      ) : (
-        <div className="todo-list">
-          {todos.map(item => (
-            <div key={item.id} className={`todo-item ${item.status}`}>
-              <span className="todo-icon" style={{ color: statusColor[item.status] || 'var(--text-muted)' }}>
-                {statusIcon[item.status] || '○'}
-              </span>
-              <span className="todo-text" style={{ textDecoration: item.status === 'done' ? 'line-through' : 'none', color: item.status === 'done' ? 'var(--text-muted)' : 'var(--text-primary)' }}>
-                {item.text}
-              </span>
-            </div>
-          ))}
+          </form>
         </div>
-      )}
+        <div style={{ padding: 10, borderTop: '1px solid var(--sd-border-dim)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          {msg && <div className={`sd-badge ${msg.startsWith('✅') ? 'sd-badge-ok' : 'sd-badge-danger'}`} style={{ marginRight: 'auto' }}>{msg}</div>}
+          <button type="button" className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 12px' }}>KAPAT</button>
+          <button type="submit" className="sd-btn sd-btn-primary" disabled={saving} style={{ padding: '6px 14px' }}>{saving ? 'KAYDEDILIYOR...' : 'KAYDET'}</button>
+        </div>
+      </div>
     </div>
   )
 }
 
-// ─── CONSOLE STEP RENDERER ───────────────────────────────────────
+// ─── TODO SIDEBAR (Skydive) ─────────────────────────────────────────────────
+function TodoSidebar({ todos, onClose }) {
+  const statusIcon = { pending: '○', in_progress: '◉', done: '✓' }
+  const statusColor = { pending: 'var(--sd-text-dim)', in_progress: '#00f3ff', done: '#00ff88' }
+  const doneTodos = todos.filter(t => t.status === 'done').length
+  return (
+    <div className="sd-panel todo-panel" style={{ width: 300 }}>
+      <div className="sd-panel-header">
+        <div className="sd-panel-title">GOREV LISTESI</div>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '2px 6px', fontSize: 10 }}>✕</button>
+      </div>
+      <div style={{ padding: 10 }}>
+        {todos.length === 0 ? (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--sd-text-dim)', textAlign: 'center', padding: 20 }}>
+            GÖREV YOK.<br/>AJANDAN todo_write BEKLIYOR.
+          </div>
+        ) : (
+          <div className="todo-list">
+            {todos.map(item => (
+              <div key={item.id} className={`sd-card todo-item ${item.status}`} style={{ padding: 8, marginBottom: 6, fontFamily: 'var(--font-mono)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="todo-icon" style={{ color: statusColor[item.status] || 'var(--sd-text-dim)', fontWeight: 700 }}>
+                  {statusIcon[item.status] || '○'}
+                </span>
+                <span className="todo-text" style={{ flex: 1, textDecoration: item.status === 'done' ? 'line-through' : 'none', color: item.status === 'done' ? 'var(--sd-text-dim)' : 'var(--text-primary)' }}>
+                  {item.text}
+                </span>
+                <span className="sd-badge sd-badge-neutral" style={{ fontSize: 9 }}>{item.status.toUpperCase()}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ marginTop: 8, fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--sd-text-dim)' }}>
+          {doneTodos}/{todos.length} TAMAMLANDI
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── CONSOLE STEP RENDERER (Skydive) ───────────────────────────────────────
 function ConsoleStepList({ steps }) {
   if (!steps || steps.length === 0) return null
   return (
@@ -410,51 +348,48 @@ function ConsoleStepList({ steps }) {
         switch (s.kind) {
           case 'thought':
             return (
-              <div key={idx} className="console-line console-thought">
-                <span className="console-icon">🧠</span>
-                <span><b>Thinking:</b> {s.text}</span>
+              <div key={idx} className="sd-terminal-line console-thought">
+                <span className="sd-terminal-tag">thought</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 11, color: '#93c5fd' }}>{s.text}</span>
               </div>
             )
           case 'tool_call': {
             const name = s.tool
             const argStr = JSON.stringify(s.args || {})
-            const short = argStr.length > 160 ? argStr.slice(0, 160) + '…' : argStr
+            const short = argStr.length > 140 ? argStr.slice(0, 140) + '…' : argStr
             return (
-              <div key={idx} className="console-line console-tool">
-                <span className="console-icon">🛠️</span>
-                <span><b>{name}</b>({short})</span>
+              <div key={idx} className="sd-terminal-line console-tool">
+                <span className="sd-terminal-tag">tool_call</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 11, color: '#00f3ff' }}><b>{name}</b>({short})</span>
               </div>
             )
           }
           case 'tool_result':
             return (
-              <div key={idx} className="console-line console-obs">
-                <span className="console-icon">👁️</span>
-                <div style={{ flex:1 }}>
-                  <div style={{ color:'#94a3b8', fontSize:11, marginBottom:4 }}>Observation · {s.tool}</div>
-                  <pre className="console-output">{s.text}</pre>
-                </div>
+              <div key={idx} className="sd-terminal-line console-obs">
+                <span className="sd-terminal-tag">observation</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 10, color: '#00ff88' }}>{String(s.text).slice(0, 400)}</span>
               </div>
             )
           case 'success':
             return (
-              <div key={idx} className="console-line console-success">
-                <span className="console-icon">✅</span>
-                <span>{s.text || 'Görev tamamlandı.'}</span>
+              <div key={idx} className="sd-terminal-line console-success">
+                <span className="sd-terminal-tag">success</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 11, color: '#00ff88' }}>{s.text || 'Gorev tamamlandi.'}</span>
               </div>
             )
           case 'status':
             return (
-              <div key={idx} className="console-line console-status">
-                <span className="console-icon">ℹ️</span>
-                <span>{s.text}</span>
+              <div key={idx} className="sd-terminal-line console-status">
+                <span className="sd-terminal-tag">status</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 11, color: '#c084fc' }}>{s.text}</span>
               </div>
             )
           case 'denied':
             return (
-              <div key={idx} className="console-line" style={{ color:'#f87171' }}>
-                <span className="console-icon">🚫</span>
-                <span>Reddedildi: <code>{s.text}</code></span>
+              <div key={idx} className="sd-terminal-line" style={{ color: '#ff0055' }}>
+                <span className="sd-terminal-tag">denied</span>
+                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 11, color: '#ff0055' }}>Reddedildi: <code>{s.text}</code></span>
               </div>
             )
           default: return null
@@ -473,21 +408,17 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
   const [settings, setSettings] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}')
-    } catch { return {} }
+    try { return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}') } catch { return {} }
   })
 
-  useEffect(() => {
-    try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings)) } catch {}
-  }, [settings])
+  useEffect(() => { try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings)) } catch {} }, [settings])
 
   const [conversations, setConversations] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(CONV_STORAGE_KEY) || '[]')
       if (Array.isArray(saved) && saved.length > 0) return saved
     } catch {}
-    return [{ id: `conv_${Date.now()}`, title: 'Yeni Sohbet', messages: [] }]
+    return [{ id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }]
   })
   const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id)
 
@@ -499,6 +430,7 @@ export default function App() {
   const [permissionReq, setPermissionReq] = useState(null)
   const [todos, setTodos] = useState([])
   const [cancelRequested, setCancelRequested] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
 
   const wsRef = useRef(null)
   const bottomRef = useRef(null)
@@ -509,22 +441,20 @@ export default function App() {
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0]
   const messages = activeConv?.messages || []
 
-  // Persist conversations
   useEffect(() => {
     try { localStorage.setItem(CONV_STORAGE_KEY, JSON.stringify(conversations.slice(0, 30))) } catch {}
   }, [conversations])
 
-  // Auto-login
   useEffect(() => {
     const savedCode = localStorage.getItem(ACCESS_CODE_KEY)
     if (!savedCode) { setAuthChecking(false); return }
     authFetch(`${API_URL}/api/profile/load`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ access_code: savedCode })
     })
       .then(async r => {
         const d = await r.json()
-        if (r.ok && (d.success || d.ok)) setAuthUser({ access_code: savedCode, name: d.name || `Profil_${savedCode}` })
+        if (r.ok && (d.success || d.ok)) setAuthUser({ access_code: savedCode, name: d.name || `PROFIL_${savedCode}` })
         else localStorage.removeItem(ACCESS_CODE_KEY)
       })
       .catch(() => {})
@@ -532,14 +462,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior:'smooth' })
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, liveSteps.length, thinking])
 
   const appendMessage = useCallback((msg) => {
     setConversations(prev => prev.map(c => {
       if (c.id !== activeConvId) return c
       const nextMsgs = [...c.messages, msg]
-      const nextTitle = (c.title === 'Yeni Sohbet' && msg.role === 'user')
+      const nextTitle = (c.title === 'YENI OTOM' && msg.role === 'user')
         ? msg.content.slice(0, 36) + (msg.content.length > 36 ? '…' : '')
         : c.title
       return { ...c, title: nextTitle, messages: nextMsgs }
@@ -556,52 +486,54 @@ export default function App() {
   const connectWS = useCallback(() => {
     if (!authUser || !isMountedRef.current) return
     if (wsRef.current?.readyState === WebSocket.OPEN) return
+    setReconnecting(true)
     try {
       const ws = new WebSocket(WS_URL)
       wsRef.current = ws
-      ws.onopen = () => { if (isMountedRef.current) setConnected(true) }
+      ws.onopen = () => { if (isMountedRef.current) { setConnected(true); setReconnecting(false) } }
       ws.onclose = () => {
         if (isMountedRef.current) {
           setConnected(false)
+          setReconnecting(false)
           if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
         }
       }
-      ws.onerror = () => ws.close()
+      ws.onerror = () => { ws.close(); setReconnecting(false) }
       ws.onmessage = (e) => {
         try {
           const data = JSON.parse(e.data)
           switch (data.type) {
             case 'thinking':
               setThinking(true)
-              setAgentLog(p => capLog([...p, { type:'thinking', text: data.content, time: Date.now() }]))
+              setAgentLog(p => capLog([...p, { type: 'thinking', text: data.content, time: Date.now() }]))
               break
             case 'thought':
               setThinking(true)
-              pushStep({ kind:'thought', text: data.content })
-              setAgentLog(p => capLog([...p, { type:'thinking', text: data.content, time: Date.now() }]))
+              pushStep({ kind: 'thought', text: data.content })
+              setAgentLog(p => capLog([...p, { type: 'thinking', text: data.content, time: Date.now() }]))
               break
             case 'tool_call':
-              pushStep({ kind:'tool_call', tool: data.tool, args: data.args })
-              setAgentLog(p => capLog([...p, { type:'tool', name: data.tool, args: data.args, time: Date.now() }]))
+              pushStep({ kind: 'tool_call', tool: data.tool, args: data.args })
+              setAgentLog(p => capLog([...p, { type: 'tool', name: data.tool, args: data.args, time: Date.now() }]))
               break
             case 'tool_result':
-              pushStep({ kind:'tool_result', tool: data.tool, text: data.result })
-              setAgentLog(p => capLog([...p, { type:'result', name: data.tool, text: data.result, time: Date.now() }]))
+              pushStep({ kind: 'tool_result', tool: data.tool, text: data.result })
+              setAgentLog(p => capLog([...p, { type: 'result', name: data.tool, text: data.result, time: Date.now() }]))
               break
             case 'tool_denied':
-              pushStep({ kind:'denied', text: data.command })
-              setAgentLog(p => capLog([...p, { type:'denied', command: data.command, time: Date.now() }]))
+              pushStep({ kind: 'denied', text: data.command })
+              setAgentLog(p => capLog([...p, { type: 'denied', command: data.command, time: Date.now() }]))
               break
             case 'permission_request':
               setPermissionReq({ command: data.command, tool_call_id: data.tool_call_id })
               break
             case 'status':
               if (data.content?.includes('tamamlandı') || data.content?.includes('Task completed')) {
-                pushStep({ kind:'success', text: data.content })
+                pushStep({ kind: 'success', text: data.content })
               } else {
-                pushStep({ kind:'status', text: data.content })
+                pushStep({ kind: 'status', text: data.content })
               }
-              setAgentLog(p => capLog([...p, { type:'status', text: data.content, time: Date.now() }]))
+              setAgentLog(p => capLog([...p, { type: 'status', text: data.content, time: Date.now() }]))
               break
             case 'todos':
               setTodos(data.items || [])
@@ -612,8 +544,8 @@ export default function App() {
               const snap = liveStepsRef.current
               liveStepsRef.current = []
               setLiveSteps([])
-              appendMessage({ role:'assistant', content: data.content, steps: snap })
-              setAgentLog(p => capLog([...p, { type:'response', text: data.content?.substring(0,200), time: Date.now() }]))
+              appendMessage({ role: 'assistant', content: data.content, steps: snap })
+              setAgentLog(p => capLog([...p, { type: 'response', text: data.content?.substring(0, 200), time: Date.now() }]))
               break
             }
             case 'error': {
@@ -621,7 +553,7 @@ export default function App() {
               const snap = liveStepsRef.current
               liveStepsRef.current = []
               setLiveSteps([])
-              appendMessage({ role:'assistant', content: `❌ ${data.content}`, steps: snap })
+              appendMessage({ role: 'assistant', content: `❌ ${data.content}`, steps: snap })
               break
             }
           }
@@ -635,7 +567,7 @@ export default function App() {
     if (authUser) connectWS()
     return () => {
       isMountedRef.current = false
-      clearTimeout(reconnectRef.current);
+      clearTimeout(reconnectRef.current)
       wsRef.current?.close()
     }
   }, [authUser, connectWS])
@@ -645,9 +577,9 @@ export default function App() {
     if (!text || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
     liveStepsRef.current = []
     setLiveSteps([])
-    appendMessage({ role:'user', content: text })
-    setAgentLog(p => capLog([...p, { type:'user', text, time: Date.now() }]))
-    wsRef.current.send(JSON.stringify({ type:'chat', message: text }))
+    appendMessage({ role: 'user', content: text })
+    setAgentLog(p => capLog([...p, { type: 'user', text, time: Date.now() }]))
+    wsRef.current.send(JSON.stringify({ type: 'chat', message: text }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
     if (tab !== 'chat') setTab('chat')
@@ -655,14 +587,14 @@ export default function App() {
 
   const createNewChat = () => {
     const newId = `conv_${Date.now()}`
-    setConversations(prev => [{ id: newId, title:'Yeni Sohbet', messages:[] }, ...prev])
+    setConversations(prev => [{ id: newId, title: 'YENI OTOM', messages: [] }, ...prev])
     setActiveConvId(newId)
     setTab('chat')
     liveStepsRef.current = []
     setLiveSteps([])
     setTodos([])
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type:'clear' }))
+      wsRef.current.send(JSON.stringify({ type: 'clear' }))
     }
   }
 
@@ -671,7 +603,7 @@ export default function App() {
     setConversations(prev => {
       const next = prev.filter(c => c.id !== id)
       if (next.length === 0) {
-        const fresh = { id:`conv_${Date.now()}`, title:'Yeni Sohbet', messages:[] }
+        const fresh = { id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }
         setActiveConvId(fresh.id); return [fresh]
       }
       if (activeConvId === id) setActiveConvId(next[0].id)
@@ -681,7 +613,7 @@ export default function App() {
 
   const handlePermission = (allowed) => {
     if (!permissionReq || !wsRef.current) return
-    wsRef.current.send(JSON.stringify({ type:'permission_response', tool_call_id: permissionReq.tool_call_id, allowed }))
+    wsRef.current.send(JSON.stringify({ type: 'permission_response', tool_call_id: permissionReq.tool_call_id, allowed }))
     setPermissionReq(null)
   }
 
@@ -701,7 +633,7 @@ export default function App() {
     wsRef.current = null
     setAuthUser(null)
     setConnected(false)
-    setConversations([{ id: `conv_${Date.now()}`, title: 'Yeni Sohbet', messages: [] }])
+    setConversations([{ id: `conv_${Date.now()}`, title: 'YENI OTOM', messages: [] }])
     setActiveConvId(`conv_${Date.now()}`)
     setLiveSteps([])
     setAgentLog([])
@@ -711,161 +643,156 @@ export default function App() {
   }
 
   if (authChecking) return (
-    <div className="auth-wrapper">
-      <div style={{ color:'var(--text-secondary)', fontSize:13 }}>Oturum doğrulanıyor...</div>
+    <div className="sd-login">
+      <div className="sd-login-panel sd-card">
+        <div className="sd-login-header">
+          <div className="sd-login-mark">A</div>
+          <div className="sd-login-title">ALES CODE</div>
+          <div className="sd-login-sub">OTURUM DOGRULANIYOR...</div>
+        </div>
+        <div className="sd-power-meter"><div className="sd-power-fill" style={{ width: '70%' }} /></div>
+      </div>
     </div>
   )
 
   if (!authUser) return <LoginScreen onAuthenticated={u => setAuthUser(u)} />
 
-  const NAV_ITEMS = [
-    { id:'chat',     label:'Konsol',       icon:'⌘' },
-    { id:'terminal', label:'ReAct Günlüğü', icon:'📄' },
-  ]
-
   const doneTodos = todos.filter(t => t.status === 'done').length
 
   return (
-    <div className="app-shell">
+    <div className="app-shell sd-shell">
+      {reconnecting && (
+        <div className="sd-status-banner sd-status-banner warn show">BAGLANTI KESILDI YENIDEN BAGLANIYOR</div>
+      )}
+      {!connected && !reconnecting && (
+        <div className="sd-status-banner sd-status-banner error show">SUNUCUYA BAGLANTI YOK</div>
+      )}
       {permissionReq && (
         <PermissionModal command={permissionReq.command} onAllow={() => handlePermission(true)} onDeny={() => handlePermission(false)} />
       )}
       {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} />}
 
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 && (
-        <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />
-      )}
-
-      {/* LEFT SIDEBAR */}
-      <aside className={`sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
-        <div className="sidebar-header">
-          <div className="brand-row">
-            <div className="brand-mark">A</div>
-            {sidebarOpen && <span className="brand-name">ALES Code</span>}
+      <aside className={`sd-sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
+        <div className="sd-sidebar-header">
+          <div className="sd-brand-row">
+            <div className="sd-brand-mark">A</div>
+            {sidebarOpen && <span className="sd-brand-name">ALES CODE</span>}
           </div>
           {sidebarOpen && (
-            <button className="btn btn-secondary" onClick={createNewChat} style={{ padding:'5px 10px', fontSize:11 }}>
-              + Yeni
-            </button>
+            <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ padding: '5px 10px', fontSize: 10, marginTop: 8, width: 'auto' }}>+ YENI OTOM</button>
           )}
+          <div className="sd-vitals" style={{ marginTop: 10 }}>
+            <div className={`sd-vital ${connected ? 'on' : 'off'}`}><span className="sd-vital-dot" /></div>
+            <div className={`sd-vital ${thinking ? 'warn' : 'on'}`}><span className="sd-vital-dot" /></div>
+          </div>
         </div>
 
-        <div className="sidebar-section">
-          {sidebarOpen && <div className="sidebar-label">Görünüm</div>}
-          {NAV_ITEMS.map(item => (
-            <button key={item.id} className={`nav-item ${tab === item.id ? 'active' : ''}`} onClick={() => setTab(item.id)} title={item.label}>
-              <span>{item.icon}</span>
-              {sidebarOpen && <span>{item.label}</span>}
-            </button>
-          ))}
-          <button className={`nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Görev Listesi">
+        <div className="sd-sidebar-section">
+          {sidebarOpen && <div className="sd-sidebar-label">GORUNTU</div>}
+          <button className={`sd-nav-item ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')} title="Konsol">
+            <span>⌘</span>
+            {sidebarOpen && <span>KONSOL</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => setTab('terminal')} title="ReAct Gunlugu">
+            <span>📄</span>
+            {sidebarOpen && <span>REACT GUNLUGU</span>}
+          </button>
+          <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Gorev Listesi">
             <span>📋</span>
-            {sidebarOpen && (
-              <span>Görevler {todos.length > 0 && <span className="todo-badge">{doneTodos}/{todos.length}</span>}</span>
-            )}
+            {sidebarOpen && <span>GOREVLER {todos.length > 0 && <span className="sd-badge sd-badge-neutral">{doneTodos}/{todos.length}</span>}</span>}
           </button>
         </div>
 
         {sidebarOpen && (
           <>
-            <div className="sidebar-label" style={{ paddingLeft:20 }}>Geçmiş</div>
-            <div className="sidebar-history">
+            <div className="sd-sidebar-label" style={{ paddingLeft: 20, marginTop: 12 }}>GECMIS</div>
+            <div className="sd-sidebar-history">
               {conversations.map(c => (
-                <div key={c.id} className={`history-item ${c.id === activeConvId && tab === 'chat' ? 'active' : ''}`}
+                <div key={c.id} className={`sd-history-item ${c.id === activeConvId && tab === 'chat' ? 'active' : ''}`}
                   onClick={() => { setActiveConvId(c.id); setTab('chat') }}>
-                  <span className="history-title">{c.title}</span>
-                  <button className="history-del" onClick={e => deleteConv(e, c.id)} title="Sil">✕</button>
+                  <span className="sd-history-title">{c.title}</span>
+                  <button className="sd-history-del" onClick={e => deleteConv(e, c.id)} title="Sil">✕</button>
                 </div>
               ))}
             </div>
           </>
         )}
 
-        <div className="sidebar-footer">
-          <button className="nav-item" onClick={() => setShowSettings(true)} title="Ayarlar">
+        <div className="sd-sidebar-footer" style={{ marginTop: 'auto' }}>
+          <button className="sd-nav-item" onClick={() => setShowSettings(true)} title="Ayarlar">
             <span>⚙️</span>
-            {sidebarOpen && <span>Ayarlar</span>}
+            {sidebarOpen && <span>AYARLAR</span>}
           </button>
           {sidebarOpen && (
-            <div className="profile-pill">
-              <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', color:'var(--text-secondary)', fontSize:11 }}>
+            <div className="sd-profile-pill">
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--sd-text-dim)', fontSize: 10, fontFamily: 'var(--font-mono)' }}>
                 {authUser.name}
               </span>
-              <button className="btn-ghost" onClick={logout} style={{ fontSize:10, padding:'2px 6px', borderRadius:4, cursor:'pointer' }}>
-                Çıkış
+              <button className="sd-btn sd-btn-ghost" onClick={logout} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, cursor: 'pointer' }}>
+                CIKIS
               </button>
             </div>
           )}
         </div>
       </aside>
 
-      {/* MAIN AREA */}
-      <main className="main-area">
-        {/* TOPBAR */}
-        <header className="topbar">
-          <div className="topbar-left">
-            <button className="btn btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding:'6px 10px' }}>☰</button>
-            <span className="topbar-title">
-              {tab === 'chat' ? '⌘ ALES · Claude Code Engine v7' : '📄 ReAct Günlüğü'}
-            </span>
+      <main className="sd-main">
+        <header className="sd-topbar">
+          <div className="sd-topbar-left">
+            <button className="sd-btn sd-btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding: '5px 10px' }}>☰</button>
+            <span className="sd-topbar-title">{tab === 'chat' ? '⌘ ALES · SKYDIVE ENGINE v8' : '📄 REACT GUNLUGU'}</span>
           </div>
-          <div className="topbar-right">
+          <div className="sd-topbar-right">
             {todos.length > 0 && (
-              <button className="btn btn-ghost" onClick={() => setShowTodos(v => !v)} style={{ fontSize:11, padding:'4px 10px' }}>
-                📋 {doneTodos}/{todos.length} görev
+              <button className="sd-btn sd-btn-ghost" onClick={() => setShowTodos(v => !v)} style={{ fontSize: 10, padding: '4px 10px' }}>
+                📋 {doneTodos}/{todos.length} gorev
               </button>
             )}
             {thinking && (
-              <button className="btn btn-danger" onClick={cancelAgent} style={{ fontSize:11, padding:'4px 10px', marginRight:8 }}>
-                ⏹ Durdur
-              </button>
+              <button className="sd-btn sd-btn-danger" onClick={cancelAgent} style={{ fontSize: 10, padding: '4px 10px', marginRight: 8 }}>⏹ DURDUR</button>
             )}
-            <div className="status-badge">
-              <span className="status-dot" style={{ background: connected ? 'var(--success)' : 'var(--danger)' }} />
-              <span>{connected ? 'Bağlı' : 'Çevrimdışı'}</span>
+            <div className="sd-status-indicator">
+              <span className="sd-status-dot" style={{ background: connected ? '#00ff88' : '#ff0055' }} />
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>{connected ? 'BAGLI' : 'CEVRIMDISI'}</span>
             </div>
-            <button className="btn btn-secondary" onClick={() => setShowSettings(true)} style={{ padding:'5px 12px', fontSize:12 }}>
-              Ayarlar
-            </button>
+            <button className="sd-btn sd-btn-secondary" onClick={() => setShowSettings(true)} style={{ padding: '5px 12px', fontSize: 11 }}>AYARLAR</button>
           </div>
         </header>
 
-        <div className="workspace">
-          {/* CHAT / TERMINAL TAB */}
-          <div className="content-scroll">
+        <div className="sd-workspace">
+          <div className="sd-content-scroll">
             {tab === 'chat' && (
-              <div className="chat-container">
+              <div className="sd-chat-container">
                 {messages.length === 0 && !thinking && (
-                  <div className="chat-empty">
-                    <div className="auth-logo" style={{ width:52, height:52, fontSize:22 }}>A</div>
-                    <div className="chat-empty-title">ALES Otonom Kodlama Ajanı</div>
-                    <div className="chat-empty-sub">
-                      8 çekirdek araç: <code>bash</code> · <code>read_file</code> · <code>write_file</code> · <code>edit_file</code> · <code>grep_search</code> · <code>glob_search</code> · <code>task</code> · <code>todo_write</code>
+                  <div className="sd-chat-empty">
+                    <div className="sd-login-mark" style={{ width: 56, height: 56, fontSize: 24, marginBottom: 12 }}>A</div>
+                    <div className="sd-chat-title">ALES OTONOM KODLAMA AJANI</div>
+                    <div className="sd-chat-sub">
+                      8 cekirdek araç: <code>bash</code> · <code>read_file</code> · <code>write_file</code> · <code>edit_file</code> · <code>grep_search</code> · <code>glob_search</code> · <code>task</code> · <code>todo_write</code>
                     </div>
                     <div className="suggestion-grid">
                       {[
-                        "Create a python script that prints 'Hello', run it, then change 'Hello' to 'Hi' using edit_file.",
-                        "Mevcut dizindeki tüm dosyaları listele ve yapıyı analiz et.",
-                        "MoviePy ile 5 saniyelik bir video oluşturan Python betiği yaz ve çalıştır.",
-                        "Projedeki tüm Python dosyalarını tara, fonksiyon sayısını bul.",
+                        "Python ile 'Merhaba Dunya' yazip calistir, sonra edit_file ile 'Selam Dunya' yap.",
+                        "Mevcut dizindeki tum dosyalari listele ve yapiyi analiz et.",
+                        "MoviePy ile 5 saniyelik video oluşturan Python betigi yaz ve calistir.",
+                        "Projedeki tum Python dosyalarini tara, fonksiyon sayisini bul.",
                       ].map((p, i) => (
-                        <button key={i} className="suggestion-card" onClick={() => sendMessage(p)}>{p}</button>
+                        <button key={i} className="suggestion-card sd-suggestion-card" onClick={() => sendMessage(p)}>{p}</button>
                       ))}
                     </div>
                   </div>
                 )}
 
                 {messages.map((m, i) => (
-                  <div key={i} style={{ display:'flex', flexDirection:'column', gap:4 }}>
+                  <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {m.role === 'assistant' && m.steps?.length > 0 && <ConsoleStepList steps={m.steps} />}
-                    <div className={`msg-row ${m.role}`}>
+                    <div className={`sd-msg-row ${m.role}`}>
                       {m.role === 'user'
-                        ? <div className="msg-bubble-user">{m.content}</div>
+                        ? <div className="sd-msg-bubble-user">{m.content}</div>
                         : (
-                          <div className="msg-assistant">
-                            <div className="assistant-avatar">A</div>
-                            <div className="msg-assistant-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                          <div className="sd-msg-assistant">
+                            <div className="sd-assistant-avatar">A</div>
+                            <div className="sd-msg-assistant-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
                           </div>
                         )
                       }
@@ -876,10 +803,10 @@ export default function App() {
                 {liveSteps.length > 0 && <ConsoleStepList steps={liveSteps} />}
 
                 {thinking && (
-                  <div className="msg-row assistant">
-                    <div className="thinking-pill">
-                      <span className="pulse-dot" />
-                      <span>Ajan çalışıyor...</span>
+                  <div className="sd-msg-row assistant">
+                    <div className="sd-thinking-pill">
+                      <span className="sd-pulse-dot" />
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700 }}>AJAN CALISIYOR...</span>
                     </div>
                   </div>
                 )}
@@ -888,62 +815,58 @@ export default function App() {
             )}
 
             {tab === 'terminal' && (
-              <div className="panel-container">
-                <div className="panel-header">
-                  <div className="panel-title">Ham ReAct Günlüğü</div>
-                  <button className="btn btn-secondary" onClick={() => setAgentLog([])} style={{ fontSize:12 }}>Temizle</button>
+              <div className="sd-panel-container">
+                <div className="sd-panel-header">
+                  <div className="sd-panel-title">HAM REACT GUNLUGU</div>
+                  <button className="sd-btn sd-btn-ghost" onClick={() => setAgentLog([])} style={{ fontSize: 10, padding: '4px 8px' }}>TEMIZLE</button>
                 </div>
-                <div className="terminal-log">
+                <div className="sd-terminal-log">
                   {agentLog.length === 0 && (
-                    <div style={{ color:'var(--text-muted)', padding:32, textAlign:'center' }}>Henüz aktivite yok.</div>
+                    <div style={{ color: 'var(--sd-text-dim)', padding: 32, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 11 }}>HENUZ AKTIVITE YOK.</div>
                   )}
                   {agentLog.map((entry, i) => {
-                    const t = new Date(entry.time).toLocaleTimeString('tr-TR', { hour:'2-digit', minute:'2-digit', second:'2-digit' })
-                    if (entry.type === 'thinking') return <div key={i} style={{ color:'#fbbf24' }}><span style={{color:'var(--text-muted)'}}>{t}</span> 🧠 {entry.text}</div>
-                    if (entry.type === 'tool')     return <div key={i} style={{ color:'#60a5fa' }}><span style={{color:'var(--text-muted)'}}>{t}</span> 🛠️ <b>{entry.name}</b>({JSON.stringify(entry.args||{}).substring(0,160)})</div>
-                    if (entry.type === 'result')   return <div key={i} style={{ color:'#4ade80' }}><span style={{color:'var(--text-muted)'}}>{t}</span> 👁️ [{entry.name}] {entry.text?.substring(0,500)}</div>
-                    if (entry.type === 'denied')   return <div key={i} style={{ color:'#f87171' }}><span style={{color:'var(--text-muted)'}}>{t}</span> 🚫 Denied: {entry.command}</div>
-                    if (entry.type === 'status')   return <div key={i} style={{ color:'#c084fc' }}><span style={{color:'var(--text-muted)'}}>{t}</span> ℹ️ {entry.text}</div>
-                    if (entry.type === 'response') return <div key={i} style={{ color:'#34d399' }}><span style={{color:'var(--text-muted)'}}>{t}</span> ✅ {entry.text}</div>
-                    if (entry.type === 'user')     return <div key={i} style={{ color:'#e4e4e7' }}><span style={{color:'var(--text-muted)'}}>{t}</span> 👤 {entry.text?.substring(0,200)}</div>
+                    const t = new Date(entry.time).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    if (entry.type === 'thinking') return <div key={i} className="sd-terminal-line" style={{ color: '#fbbf24' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">thinking</span>{entry.text}</div>
+                    if (entry.type === 'tool') return <div key={i} className="sd-terminal-line" style={{ color: '#00f3ff' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">tool_call</span><b>{entry.name}</b>({JSON.stringify(entry.args || {}).substring(0, 160)})</div>
+                    if (entry.type === 'result') return <div key={i} className="sd-terminal-line" style={{ color: '#00ff88' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">observation</span>[{entry.name}] {entry.text?.substring(0, 500)}</div>
+                    if (entry.type === 'denied') return <div key={i} className="sd-terminal-line" style={{ color: '#ff0055' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">denied</span>{entry.command}</div>
+                    if (entry.type === 'status') return <div key={i} className="sd-terminal-line" style={{ color: '#c084fc' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">status</span>{entry.text}</div>
+                    if (entry.type === 'response') return <div key={i} className="sd-terminal-line" style={{ color: '#00ff88' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">success</span>{entry.text}</div>
+                    if (entry.type === 'user') return <div key={i} className="sd-terminal-line" style={{ color: '#e4e4e7' }}><span className="sd-terminal-time">{t}</span><span className="sd-terminal-tag">user</span>{entry.text?.substring(0, 200)}</div>
                     return null
                   })}
                   <div ref={bottomRef} />
                 </div>
               </div>
             )}
+
+            {showTodos && (
+              <TodoSidebar todos={todos} onClose={() => setShowTodos(false)} />
+            )}
           </div>
 
-          {/* TODO SIDEBAR (RIGHT PANE) */}
-          {showTodos && (
-            <TodoSidebar todos={todos} onClose={() => setShowTodos(false)} />
+          {tab === 'chat' && (
+            <div className="sd-composer-wrap">
+              <div className="sd-composer-box">
+                <textarea
+                  className="sd-composer-input"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
+                  placeholder={connected ? "ALES'e bir kodlama gorevi verin... (Enter = Gonder, Shift+Enter = Yeni satir)" : 'Baglaniyor...'}
+                  disabled={!connected}
+                  rows={1}
+                  style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
+                />
+                <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
+                  disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}>↑</button>
+              </div>
+              <div className="sd-composer-hint">
+                8 ARAÇ AKTIF · {connected ? '🟢 BAGLI' : '🔴 CEVRIMDISI'} · Shift+Enter yeni satir
+              </div>
+            </div>
           )}
         </div>
-
-        {/* COMPOSER */}
-        {tab === 'chat' && (
-          <div className="composer-wrap">
-            <div className="composer-box">
-              <textarea
-                className="composer-input"
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-                placeholder={connected ? "ALES'e bir kodlama görevi verin... (Enter = Gönder, Shift+Enter = Yeni satır)" : 'Bağlanıyor...'}
-                disabled={!connected}
-                rows={1}
-                style={{ resize:'none', minHeight:40, maxHeight:120, overflowY:'auto' }}
-              />
-              <button className="btn btn-primary" onClick={() => sendMessage()}
-                disabled={!connected || !input.trim()} style={{ padding:'8px 16px', alignSelf:'flex-end' }}>
-                ↑
-              </button>
-            </div>
-            <div className="composer-hint">
-              8 araç aktif · {connected ? '🟢 Bağlı' : '🔴 Çevrimdışı'} · Shift+Enter yeni satır
-            </div>
-          </div>
-        )}
       </main>
     </div>
   )
