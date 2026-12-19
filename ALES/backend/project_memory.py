@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 project_memory.py — Project Memory & Skills System for ALES
 
