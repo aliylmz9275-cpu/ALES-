@@ -160,6 +160,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/verify",
+            "/api/profile/save",
+            "/api/profile/load",
         ])
         self.exempt_patterns = [re.compile(p) for p in (exempt_patterns or [
             r"^/static/",
