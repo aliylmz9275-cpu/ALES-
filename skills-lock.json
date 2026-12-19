@@ -1,0 +1,68 @@
+{
+  "skills": {
+    "code-review": {
+      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "computedHash": "1bcd7a01fbe7aac807def8ae9248b2c30ee8ccf0c4b66971de1b2f44eb8fcd9f",
+      "skillPath": "skills/engineering/code-review/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "docker-compose-patterns": {
+      "commit": "8dda0341f9789928a2bc94d76b5fa822500ad830",
+      "computedHash": "9cf1a77802ad89ca8f63c644663dd9fd14746ddec24d3c95bd289649dda2bf96",
+      "skillPath": "skills/docker-compose-patterns/SKILL.md",
+      "source": "docker/skills",
+      "sourceType": "github"
+    },
+    "fastapi": {
+      "commit": "be154114d8e42cb8700f6da5e674581ee45acca0",
+      "computedHash": "c7352a891661cb363b34efb64ff6d5156dec150f3959f52d6582f054e1502cec",
+      "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
+    },
+    "find-skills": {
+      "commit": "97dc068369c333513f644050f39315cb745d73d4",
+      "computedHash": "eef1286b68248a1e06278bc21833a44f61d0bc9bea17a3191cc2a254b15313c7",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "git-workflow-and-versioning": {
+      "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+      "computedHash": "a00e8bdb4e12994975be3b36574a079d9ed5dafba96131cc9100526b79b874a5",
+      "skillPath": "skills/git-workflow-and-versioning/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
+    "security-guidance": {
+      "commit": "65d4efd2cd0b081d52101e9708792b944e4ddebb",
+      "computedHash": "6e66b98533c2bf6c8249c4eb0299913a37eccb04158e3d2c1aff94f383ec7b6c",
+      "skillPath": "plugins/code-security-skills/skills/security-guidance/SKILL.md",
+      "source": "OWASP/secure-agent-playbook",
+      "sourceType": "github"
+    },
+    "security-review": {
+      "commit": "c6bfe453920f579a497019f3b03e8adbf182c32d",
+      "computedHash": "4af8c6b37142b46cbbca40d5f5e6c505699b8785486a7306faf1b79dcce7ff47",
+      "skillPath": "skills/security-review/SKILL.md",
+      "source": "getsentry/skills",
+      "sourceType": "github"
+    },
+    "systematic-debugging": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "14693affd1af7c3c480d49856f25f3315dd19c418d9ec554da4890f533825153",
+      "skillPath": "skills/systematic-debugging/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "webapp-testing": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
