@@ -383,7 +383,7 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
     if not code:
         return {"ok": False, "success": False, "error": "Erişim kodu (access_code) boş olamaz."}
 
-    # Hash the access code
+    # Hash the access code (for new profiles)
     access_code_hash = hash_access_code(code)
 
     # Normalize and encrypt keys
@@ -400,11 +400,26 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
     with _get_connection() as conn:
         cursor = conn.cursor()
 
-        # Check if profile exists by hash
-        cursor.execute("SELECT id FROM profiles WHERE access_code_hash = ?", (access_code_hash,))
-        row = cursor.fetchone()
+        # First, try to find by plaintext access_code (for profiles created before migration or with same access_code)
+        # This is more reliable than hash lookup since Argon2 generates different hash each time
+        cursor.execute("SELECT id, access_code_hash, migrated FROM profiles WHERE access_code = ?", (code,))
+        profile_row = cursor.fetchone()
 
-        if row:
+        if profile_row:
+            # Found by plaintext access_code - update this profile
+            profile_id = profile_row["id"]
+
+            # Check if hash needs rehashing
+            stored_hash = profile_row["access_code_hash"]
+            if stored_hash and needs_rehash(stored_hash):
+                new_hash = hash_access_code(code)
+                cursor.execute(
+                    "UPDATE profiles SET access_code_hash = ? WHERE id = ?",
+                    (new_hash, profile_id)
+                )
+                # Update the hash for the update below
+                stored_hash = new_hash
+
             # Update existing profile
             set_clauses = ["name = ?", "updated_at = ?"]
             params = [p_name, now]
@@ -418,21 +433,59 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
             for plain_col in KEY_COLUMNS:
                 set_clauses.append(f"{plain_col} = ''")
 
-            params.append(row["id"])
+            params.append(profile_id)
             query = f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = ?"
             cursor.execute(query, params)
         else:
-            # Insert new profile
-            columns = ["name", "access_code", "access_code_hash"] + ENCRYPTED_KEY_COLUMNS + KEY_COLUMNS + ["created_at", "updated_at", "migrated"]
-            placeholders = ["?" for _ in columns]
+            # No profile with this access_code - check if there's a migrated profile with matching hash
+            # (This handles the case where access_code was cleared after migration)
+            cursor.execute("SELECT id, access_code_hash FROM profiles WHERE access_code_hash IS NOT NULL")
+            rows = cursor.fetchall()
 
-            values = [p_name, code, access_code_hash]
-            values.extend([encrypted_keys[col] for col in ENCRYPTED_KEY_COLUMNS])
-            values.extend(["" for _ in KEY_COLUMNS])  # Plaintext keys empty
-            values.extend([now, now, 1])  # migrated = 1
+            profile_id = None
+            for row in rows:
+                stored_hash = row["access_code_hash"]
+                if stored_hash and verify_access_code(code, stored_hash):
+                    profile_id = row["id"]
+                    # Check if hash needs rehashing
+                    if needs_rehash(stored_hash):
+                        new_hash = hash_access_code(code)
+                        cursor.execute(
+                            "UPDATE profiles SET access_code_hash = ? WHERE id = ?",
+                            (new_hash, row["id"])
+                        )
+                        conn.commit()
+                    break
 
-            query = f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join(placeholders)})"
-            cursor.execute(query, values)
+            if profile_id:
+                # Update existing migrated profile (access_code was cleared, so also restore it)
+                set_clauses = ["name = ?", "updated_at = ?", "access_code = ?"]
+                params = [p_name, now, code]
+
+                # Update encrypted keys
+                for enc_col in ENCRYPTED_KEY_COLUMNS:
+                    set_clauses.append(f"{enc_col} = ?")
+                    params.append(encrypted_keys[enc_col])
+
+                # Clear plaintext keys
+                for plain_col in KEY_COLUMNS:
+                    set_clauses.append(f"{plain_col} = ''")
+
+                params.append(profile_id)
+                query = f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = ?"
+                cursor.execute(query, params)
+            else:
+                # Insert new profile
+                columns = ["name", "access_code", "access_code_hash"] + ENCRYPTED_KEY_COLUMNS + KEY_COLUMNS + ["created_at", "updated_at", "migrated"]
+                placeholders = ["?" for _ in columns]
+
+                values = [p_name, code, access_code_hash]
+                values.extend([encrypted_keys[col] for col in ENCRYPTED_KEY_COLUMNS])
+                values.extend(["" for _ in KEY_COLUMNS])  # Plaintext keys empty
+                values.extend([now, now, 1])  # migrated = 1
+
+                query = f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join(placeholders)})"
+                cursor.execute(query, values)
 
         conn.commit()
 
@@ -445,7 +498,7 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
     }
 
 
-def load_profile(access_code: str) -> dict[str, Any]:
+def load_profile(access_code: str, include_encrypted: bool = False) -> dict[str, Any]:
     """Erişim koduna göre profili ve anahtarları veritabanından yükler.
 
     Security: access_code is verified against hash, keys are decrypted.
@@ -494,7 +547,7 @@ def load_profile(access_code: str) -> dict[str, Any]:
         # Decrypt keys
         keys = _decrypt_keys(profile_row)
 
-        return {
+        result = {
             "ok": True,
             "success": True,
             "id": profile_row["id"],
@@ -504,6 +557,18 @@ def load_profile(access_code: str) -> dict[str, Any]:
             "keys": keys,
             "updated_at": profile_row["updated_at"]
         }
+
+        # Include encrypted keys if requested (for session creation)
+        if include_encrypted:
+            encrypted_keys = {}
+            for plain_col, enc_col in zip(KEY_COLUMNS, ENCRYPTED_KEY_COLUMNS):
+                enc_value = profile_row[enc_col] or ""
+                if enc_value:
+                    # Keep the original encrypted format for storage in session
+                    encrypted_keys[plain_col] = enc_value
+            result["encrypted_keys"] = encrypted_keys
+
+        return result
 
 
 def _migrate_single_profile(profile_id: int, access_code: str):
