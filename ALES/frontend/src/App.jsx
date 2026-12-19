@@ -76,7 +76,7 @@ function LoginScreen({ onAuthenticated }) {
   const handleLogin = async (e) => {
     e.preventDefault()
     const code = accessCode.trim()
-    if (!code) { setError('ERISIM KODU GIRINIZ.'); return }
+    if (!code) { setError('ERİŞİM KODU GİRİNİZ.'); return }
     setLoading(true); setError('')
     try {
       if (registerMode) {
@@ -89,7 +89,7 @@ function LoginScreen({ onAuthenticated }) {
         if (data.ok || data.success) {
           localStorage.setItem(ACCESS_CODE_KEY, code)
           onAuthenticated({ access_code: code, name: data.name || `PROFIL_${code}` })
-        } else { setError(data.error || 'PROFIL OLUSTURULAMADI.') }
+        } else { setError(data.error || 'PROFİL OLUŞTURULAMADI.') }
       } else {
         const res = await authFetch(`${API_URL}/api/profile/load`, {
           method: 'POST',
@@ -100,9 +100,9 @@ function LoginScreen({ onAuthenticated }) {
         if (res.ok && (data.success || data.ok)) {
           localStorage.setItem(ACCESS_CODE_KEY, code)
           onAuthenticated({ access_code: code, name: data.name || `PROFIL_${code}` })
-        } else { setError(data.error || 'GECERSIZ ERISIM KODU.') }
+        } else { setError(data.error || 'GEÇERSİZ ERİŞİM KODU.') }
       }
-    } catch { setError('SUNUCUYA BAGLANILAMADI.') }
+    } catch { setError('SUNUCUYA BAĞLANILAMADI.') }
     finally { setLoading(false) }
   }
 
@@ -112,11 +112,11 @@ function LoginScreen({ onAuthenticated }) {
         <div className="sd-login-header">
           <div className="sd-login-mark">A</div>
           <div className="sd-login-title">ALES CODE</div>
-          <div className="sd-login-sub">{registerMode ? 'YENI PROFIL OLUSTURUN.' : 'ERISIM KODUNUZLA GIRIS YAPINIZ.'}</div>
+          <div className="sd-login-sub">{registerMode ? 'YENİ PROFİL OLUŞTURUN.' : 'ERİŞİM KODUNUZLA GİRİŞ YAPINIZ.'}</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="form-group">
-            <label className="form-label">ERISIM KODU</label>
+            <label className="form-label">ERİŞİM KODU</label>
             <input className="sd-input" type="password" placeholder="Erisim kodunuz..."
               value={accessCode} onChange={e => setAccessCode(e.target.value)} autoFocus />
           </div>
@@ -135,11 +135,11 @@ function LoginScreen({ onAuthenticated }) {
         </div>
         {error && <div className="sd-badge sd-badge-danger" style={{ marginBottom: 10 }}>{error}</div>}
         <button type="submit" className="sd-btn sd-btn-primary" disabled={loading || !accessCode.trim()} style={{ width: '100%' }}>
-          {loading ? 'DOGRULANIYOR...' : registerMode ? 'PROFIL OLUSTUR' : 'GIRIS YAP'}
+          {loading ? 'DOĞRULANIYOR...' : registerMode ? 'PROFİL OLUŞTUR' : 'GİRİŞ YAP'}
         </button>
         <button type="button" className="sd-btn sd-btn-ghost" style={{ width: '100%', marginTop: 8 }}
           onClick={() => { setRegisterMode(!registerMode); setError('') }}>
-          {registerMode ? '← ZATON KODUM VAR' : 'YENI ERISIM KODU OLUSTUR'}
+          {registerMode ? '← ZATON KODUM VAR' : 'YENİ ERİŞİM KODU OLUŞTUR'}
         </button>
       </div>
     </div>
@@ -176,6 +176,11 @@ function SettingsModal({ accessCode, onClose }) {
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
   const [mode, setMode] = useState('auto')
   const [customModel, setCustomModel] = useState('')
+  const [maxTurns, setMaxTurns] = useState('15')
+  const [autoCompactThreshold, setAutoCompactThreshold] = useState('0.70')
+  const [debugLogs, setDebugLogs] = useState(false)
+  const [tokenTracking, setTokenTracking] = useState(true)
+  const [autoSave, setAutoSave] = useState(true)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
   const [showKey, setShowKey] = useState({})
@@ -187,6 +192,11 @@ function SettingsModal({ accessCode, onClose }) {
       Object.entries(keys).forEach(([k,v]) => { if (v.trim()) nonEmpty[k] = v.trim() })
       const configData = { ...nonEmpty, mode }
       if (customModel.trim()) configData.model = customModel.trim()
+      configData.max_turns = parseInt(maxTurns, 10) || 15
+      configData.compact_threshold = parseFloat(autoCompactThreshold) || 0.70
+      configData.debug_logs = debugLogs
+      configData.token_tracking = tokenTracking
+      configData.auto_save = autoSave
       if (accessCode && Object.keys(nonEmpty).length > 0) {
         await authFetch(`${API_URL}/api/profile/save`, {
           method:'POST', headers:{'Content-Type':'application/json'},
@@ -199,7 +209,7 @@ function SettingsModal({ accessCode, onClose }) {
           body: JSON.stringify(configData)
         })
       }
-      setMsg('✅ AYARLAR KAYDEDILDI.')
+      setMsg('✅ AYARLAR KAYDEDİLDİ.')
       setKeys({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
     } catch { setMsg('❌ KAYIT HATASI.') }
     finally { setSaving(false) }
@@ -208,6 +218,7 @@ function SettingsModal({ accessCode, onClose }) {
   const tabs = [
     { id: 'providers', label: 'SAĞLAYICILAR' },
     { id: 'models', label: 'MODELLER & MODLAR' },
+    { id: 'advanced', label: 'GELIŞMIŞ' },
   ]
 
   return (
@@ -231,14 +242,14 @@ function SettingsModal({ accessCode, onClose }) {
             {activeTab === 'providers' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }}>
-                  BIRAKILAN ALANLAR GUNCELLENMEZ. ANAHTARLAR SUNUCU PROFINIZDE SIFRELI SAKLANIR.
+                  BIRAKILAN ALANLAR GÜNCELLENMEZ. ANAHTARLAR SUNUCU PROFINIZDE ŞİFRELİ SAKLANIR.
                 </div>
                 {PROVIDERS.map(p => (
                   <div key={p.id} className="sd-provider-chip">
                     <div className={`sd-provider-dot ${showKey[p.key] ? 'ok' : 'warn'}`} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>
-                        {p.name} {p.free && <span style={{ fontSize: 9, background: 'var(--sd-ok)', color: '#000', padding: '1px 4px', borderRadius: 3, marginLeft: 6 }}>UCRETSIZ</span>}
+                        {p.name} {p.free && <span style={{ fontSize: 9, background: 'var(--sd-ok)', color: '#000', padding: '1px 4px', borderRadius: 3, marginLeft: 6 }}>ÜCRETSİZ</span>}
                       </div>
                       <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 2 }}>{p.models.slice(0, 3).join(', ')}...</div>
                     </div>
@@ -265,7 +276,7 @@ function SettingsModal({ accessCode, onClose }) {
             {activeTab === 'models' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div>
-                  <label className="form-label">CALISMA MODU</label>
+                  <label className="form-label">ÇALIŞMA MODU</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 6 }}>
                     {MODES.map(m => (
                       <button key={m.id} type="button"
@@ -279,12 +290,48 @@ function SettingsModal({ accessCode, onClose }) {
                   </div>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">OZEL MODEL (OPSIYONEL)</label>
+                  <label className="form-label">ÖZEL MODEL (OPSİYONEL)</label>
                   <input type="text" className="sd-input" placeholder="orn: qwen/qwen3-72b, llama-3.3-70b-versatile, gemini-2.0-flash..."
                     value={customModel} onChange={e => setCustomModel(e.target.value)} />
                   <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 3, fontFamily: 'var(--font-mono)' }}>
-                    BIRAKILIRSA MODUN VARSAYILAN ZINCIRI KULLANILIR. SAYACI/MODEL FORMATINDA YAZIN.
+                    BIRAKILIRSA MODUN VARSAYILAN ZINCIRI KULLANILIR. SAĞLAYICI/MODEL FORMATINDA YAZIN.
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'advanced' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }}>
+                  GELIŞMIŞ AYARLAR — BUNLAR SUNUCUYA POST /config YOLUYLA GÖNDERİLİR.
+                </div>
+                <div className="form-group">
+                  <label className="form-label">MAKSIMUM AJAN TURU</label>
+                  <input type="number" className="sd-input" placeholder="15" min="1" max="100"
+                    value={maxTurns} onChange={e => setMaxTurns(e.target.value)} />
+                  <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 3, fontFamily: 'var(--font-mono)' }}>
+                    REACT DÖNGÜSÜ İÇİN MAKSIMUM TUR SAYISI.
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">OTOMATIK SIKISTIRMA ESIGI</label>
+                  <input type="number" className="sd-input" placeholder="0.70" step="0.05" min="0.1" max="1"
+                    value={autoCompactThreshold} onChange={e => setAutoCompactThreshold(e.target.value)} />
+                  <div style={{ fontSize: 10, color: 'var(--sd-text-dim)', marginTop: 3, fontFamily: 'var(--font-mono)' }}>
+                    KONTEKST KULLANIM ORANI BU ESIGI GECDIGDE OTOMATIK OLARAK OZETLENIR.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  <input type="checkbox" id="debug_logs" checked={debugLogs} onChange={() => setDebugLogs(!debugLogs)} />
+                  <label htmlFor="debug_logs" style={{ cursor: 'pointer' }}>BACKEND HATA AYIKLAMA GUNLUKLERI</label>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  <input type="checkbox" id="token_tracking" checked={tokenTracking} onChange={() => setTokenTracking(!tokenTracking)} />
+                  <label htmlFor="token_tracking" style={{ cursor: 'pointer' }}>TOKEN KULLANIMI TAKIBI</label>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  <input type="checkbox" id="auto_save" checked={autoSave} onChange={() => setAutoSave(!autoSave)} />
+                  <label htmlFor="auto_save" style={{ cursor: 'pointer' }}>OTOMATIK OTURUM KAYDI</label>
                 </div>
               </div>
             )}
@@ -308,13 +355,13 @@ function TodoSidebar({ todos, doneTodos, onClose }) {
   return (
     <div className="sd-panel todo-panel" style={{ width: 300 }}>
       <div className="sd-panel-header">
-        <div className="sd-panel-title">GOREV LISTESI</div>
+        <div className="sd-panel-title">GÖREV LİSTESİ</div>
         <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '2px 6px', fontSize: 10 }}>✕</button>
       </div>
       <div style={{ padding: 10 }}>
         {todos.length === 0 ? (
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--sd-text-dim)', textAlign: 'center', padding: 20 }}>
-            GÖREV YOK.<br/>AJANDAN todo_write BEKLIYOR.
+            GÖREV YOK.<br/>AJANDAN todo_write BEKLİYOR.
           </div>
         ) : (
           <div className="todo-list">
@@ -648,7 +695,7 @@ export default function App() {
         <div className="sd-login-header">
           <div className="sd-login-mark">A</div>
           <div className="sd-login-title">ALES CODE</div>
-          <div className="sd-login-sub">OTURUM DOGRULANIYOR...</div>
+          <div className="sd-login-sub">OTURUM DOĞRULANIYOR...</div>
         </div>
         <div className="sd-power-meter"><div className="sd-power-fill" style={{ width: connected ? '100%' : reconnecting ? '50%' : '0%' }} /></div>
       </div>
@@ -662,10 +709,10 @@ export default function App() {
   return (
     <div className="app-shell sd-shell">
       {reconnecting && (
-        <div className="sd-status-banner sd-status-banner warn show">BAGLANTI KESILDI YENIDEN BAGLANIYOR</div>
+        <div className="sd-status-banner sd-status-banner warn show">BAĞLANTI KESİLDİ YENİDEN BAĞLANIYOR</div>
       )}
       {!connected && !reconnecting && (
-        <div className="sd-status-banner sd-status-banner error show">SUNUCUYA BAGLANTI YOK</div>
+        <div className="sd-status-banner sd-status-banner error show">SUNUCUYA BAĞLANTI YOK</div>
       )}
       {permissionReq && (
         <PermissionModal command={permissionReq.command} onAllow={() => handlePermission(true)} onDeny={() => handlePermission(false)} />
@@ -688,24 +735,24 @@ export default function App() {
         </div>
 
         <div className="sd-sidebar-section">
-          {sidebarOpen && <div className="sd-sidebar-label">GORUNTU</div>}
+          {sidebarOpen && <div className="sd-sidebar-label">GÖRÜNTÜ</div>}
           <button className={`sd-nav-item ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')} title="Konsol">
             <span>⌘</span>
             {sidebarOpen && <span>KONSOL</span>}
           </button>
           <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => setTab('terminal')} title="ReAct Gunlugu">
             <span>📄</span>
-            {sidebarOpen && <span>REACT GUNLUGU</span>}
+            {sidebarOpen && <span>REACT GÜNLÜĞÜ</span>}
           </button>
           <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Gorev Listesi">
             <span>📋</span>
-            {sidebarOpen && <span>GOREVLER {todos.length > 0 && <span className="sd-badge sd-badge-neutral">{doneTodos}/{todos.length}</span>}</span>}
+            {sidebarOpen && <span>GÖREVLER {todos.length > 0 && <span className="sd-badge sd-badge-neutral">{doneTodos}/{todos.length}</span>}</span>}
           </button>
         </div>
 
         {sidebarOpen && (
           <>
-            <div className="sd-sidebar-label" style={{ paddingLeft: 20, marginTop: 12 }}>GECMIS</div>
+            <div className="sd-sidebar-label" style={{ paddingLeft: 20, marginTop: 12 }}>GEÇMİŞ</div>
             <div className="sd-sidebar-history">
               {conversations.map(c => (
                 <div key={c.id} className={`sd-history-item ${c.id === activeConvId && tab === 'chat' ? 'active' : ''}`}
@@ -729,7 +776,7 @@ export default function App() {
                 {authUser.name}
               </span>
               <button className="sd-btn sd-btn-ghost" onClick={logout} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, cursor: 'pointer' }}>
-                CIKIS
+                ÇIKIŞ
               </button>
             </div>
           )}
@@ -740,7 +787,7 @@ export default function App() {
         <header className="sd-topbar">
           <div className="sd-topbar-left">
             <button className="sd-btn sd-btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding: '5px 10px' }}>☰</button>
-            <span className="sd-topbar-title">{tab === 'chat' ? '⌘ ALES · SKYDIVE ENGINE v8' : '📄 REACT GUNLUGU'}</span>
+            <span className="sd-topbar-title">{tab === 'chat' ? '⌘ ALES · SKYDIVE ENGINE v8' : '📄 REACT GÜNLÜĞÜ'}</span>
           </div>
           <div className="sd-topbar-right">
             {todos.length > 0 && (
@@ -753,7 +800,7 @@ export default function App() {
             )}
             <div className="sd-status-indicator">
               <span className="sd-status-dot" style={{ background: connected ? '#00ff88' : '#ff0055' }} />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>{connected ? 'BAGLI' : 'CEVRIMDISI'}</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>{connected ? 'BAĞLI' : 'ÇEVRIMDIŞI'}</span>
             </div>
             <button className="sd-btn sd-btn-secondary" onClick={() => setShowSettings(true)} style={{ padding: '5px 12px', fontSize: 11 }}>AYARLAR</button>
           </div>
@@ -806,7 +853,7 @@ export default function App() {
                   <div className="sd-msg-row assistant">
                     <div className="sd-thinking-pill">
                       <span className="sd-pulse-dot" />
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700 }}>AJAN CALISIYOR...</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700 }}>AJAN ÇALIŞIYOR...</span>
                     </div>
                   </div>
                 )}
@@ -817,12 +864,12 @@ export default function App() {
             {tab === 'terminal' && (
               <div className="sd-panel-container">
                 <div className="sd-panel-header">
-                  <div className="sd-panel-title">HAM REACT GUNLUGU</div>
+                  <div className="sd-panel-title">HAM REACT GÜNLÜĞÜ</div>
                   <button className="sd-btn sd-btn-ghost" onClick={() => setAgentLog([])} style={{ fontSize: 10, padding: '4px 8px' }}>TEMIZLE</button>
                 </div>
                 <div className="sd-terminal-log">
                   {agentLog.length === 0 && (
-                    <div style={{ color: 'var(--sd-text-dim)', padding: 32, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 11 }}>HENUZ AKTIVITE YOK.</div>
+                    <div style={{ color: 'var(--sd-text-dim)', padding: 32, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 11 }}>HENÜZ AKTİVİTE YOK.</div>
                   )}
                   {agentLog.map((entry, i) => {
                     const t = new Date(entry.time).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -862,7 +909,7 @@ export default function App() {
                   disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}>↑</button>
               </div>
               <div className="sd-composer-hint">
-                8 ARAÇ AKTIF · {connected ? '🟢 BAGLI' : '🔴 CEVRIMDISI'} · Shift+Enter yeni satir
+                8 ARAÇ AKTİF · {connected ? '🟢 BAĞLI' : '🔴 ÇEVRIMDIŞI'} · Shift+Enter yeni satır
               </div>
             </div>
           )}
