@@ -56,6 +56,9 @@ class ProviderConfig:
     timeout_seconds: float = 60.0
     # Max retries
     max_retries: int = 3
+    # Retry delay settings (for exponential backoff)
+    base_delay: float = 1.0
+    max_delay: float = 30.0
 
 
 # ─── FREE PROVIDER MODEL DEFINITIONS ───
