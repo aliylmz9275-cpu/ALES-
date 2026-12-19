@@ -1050,21 +1050,21 @@ async def auth_login(request: Request):
             status_code=400,
         )
 
-    # Verify access code and load profile
-    profile = profile_manager.load_profile(access_code)
+    # Verify access code and load profile (include encrypted keys for session)
+    profile = profile_manager.load_profile(access_code, include_encrypted=True)
     if not profile.get("ok"):
         return JSONResponse(
             {"success": False, "error": "Invalid access code"},
             status_code=401,
         )
 
-    # Create session
+    # Create session with encrypted keys
     user_id = f"user_{profile['id']}"
     session_id = create_session(
         user_id=user_id,
         access_code_hash=profile["access_code_hash"],
         profile_name=profile["name"],
-        encrypted_keys=profile.get("keys", {}),  # These are already decrypted by load_profile
+        encrypted_keys=profile.get("encrypted_keys", {}),
         cwd=get_cwd(),
     )
 
@@ -1109,14 +1109,14 @@ async def auth_register(request: Request):
             status_code=400,
         )
 
-    # Auto-login after registration
-    profile = profile_manager.load_profile(access_code)
+    # Auto-login after registration (include encrypted keys for session)
+    profile = profile_manager.load_profile(access_code, include_encrypted=True)
     user_id = f"user_{profile['id']}"
     session_id = create_session(
         user_id=user_id,
         access_code_hash=profile["access_code_hash"],
         profile_name=profile["name"],
-        encrypted_keys=profile.get("keys", {}),
+        encrypted_keys=profile.get("encrypted_keys", {}),
         cwd=get_cwd(),
     )
     token = create_access_token(user_id, session_id)
