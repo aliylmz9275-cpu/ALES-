@@ -16,7 +16,7 @@ const PROVIDERS = [
   { id: 'groq', name: 'GROQ', key: 'groq_key', placeholder: 'gsk_...', free: true, models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b'] },
   { id: 'gemini', name: 'GEMINI', key: 'gemini_key', placeholder: 'AIza...', free: true, models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'] },
   { id: 'openrouter', name: 'OPENROUTER', key: 'openrouter_key', placeholder: 'sk-or-...', free: true, models: ['qwen/qwen3-72b', 'qwen/qwen3-32b', 'google/gemini-flash-1.5', 'meta-llama/llama-3.1-70b'] },
-  { id: 'nvidia', name: 'NVIDIA NIM', key: 'nvidia_key', placeholder: 'nvapi-...', free: true, models: ['nvidia/llama-3.1-nemotron-70b-instruct', 'nvidia/nemotron-3-ultra'] },
+  { id: 'nvidia', name: 'NVIDIA NIM', key: 'nvidia_key', placeholder: 'nvapi-...', free: true, models: ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-ultra-550b-a55b'] },
   { id: 'cerebras', name: 'CEREBRAS', key: 'cerebras_key', placeholder: 'csk-...', free: true, models: ['llama3.1-70b', 'llama3.1-8b'] },
   { id: 'sambanova', name: 'SAMBANOVA', key: 'sambanova_key', placeholder: 'sn-...', free: true, models: ['Meta-Llama-3.1-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'] },
   { id: 'openai', name: 'OPENAI', key: 'openai_key', placeholder: 'sk-...', free: false, models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'] },

@@ -183,21 +183,21 @@ CEREBRAS_MODELS = {
 }
 
 NVIDIA_MODELS = {
-    "nvidia/llama-3.1-nemotron-70b-instruct": ModelCapability(
-        name="nvidia/llama-3.1-nemotron-70b-instruct",
+    "nvidia/nemotron-3.5-lightning-30b-a3b": ModelCapability(
+        name="nvidia/nemotron-3.5-lightning-30b-a3b",
         context_window=128000,
         max_output_tokens=4096,
         rpm_limit=60,
         tpm_limit=100000,
-        description="Nemotron 70B - NVIDIA's optimized Llama",
+        description="Nemotron 3.5 Lightning 30B - Hizli ve guclu NVIDIA modeli",
     ),
-    "nvidia/nemotron-3-ultra": ModelCapability(
-        name="nvidia/nemotron-3-ultra",
-        context_window=4096,
-        max_output_tokens=2048,
+    "nvidia/nemotron-3-ultra-550b-a55b": ModelCapability(
+        name="nvidia/nemotron-3-ultra-550b-a55b",
+        context_window=128000,
+        max_output_tokens=4096,
         rpm_limit=60,
         tpm_limit=100000,
-        description="Nemotron 3 Ultra - High quality",
+        description="Nemotron 3 Ultra 550B - Yuksek kalite NVIDIA modeli",
     ),
 }
 
@@ -281,9 +281,9 @@ PROVIDER_CONFIGS: dict[ProviderName, ProviderConfig] = {
     ProviderName.NVIDIA: ProviderConfig(
         name=ProviderName.NVIDIA,
         base_url="https://integrate.api.nvidia.com/v1",
-        api_key_env="NVIDIA_API_KEY",
+        api_key_env="NVIDIA_NIM_API_KEY",
         models=NVIDIA_MODELS,
-        default_model="nvidia/llama-3.1-nemotron-70b-instruct",
+        default_model="nvidia/nemotron-3.5-lightning-30b-a3b",
     ),
     ProviderName.SAMBANOVA: ProviderConfig(
         name=ProviderName.SAMBANOVA,
@@ -400,7 +400,7 @@ DEFAULT_MODELS = {
     ProviderName.GEMINI: "gemini-2.0-flash",
     ProviderName.OPENROUTER: "qwen/qwen3-72b",
     ProviderName.CEREBRAS: "llama3.1-8b",
-    ProviderName.NVIDIA: "nvidia/llama-3.1-nemotron-70b-instruct",
+    ProviderName.NVIDIA: "nvidia/nemotron-3.5-lightning-30b-a3b",
     ProviderName.SAMBANOVA: "Meta-Llama-3.1-70B-Instruct",
     ProviderName.OPENAI: "gpt-4o-mini",
 }
