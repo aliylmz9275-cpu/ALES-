@@ -1184,6 +1184,9 @@ async def api_profile_save(request: Request):
             status_code=400,
         )
 
+    if not _cloud_code_allowed(access_code):
+        return JSONResponse({"success": False, "error": "Registration is closed on this server"}, status_code=403)
+
     # Update profile in database
     result = profile_manager.save_profile(
         access_code=access_code,
@@ -1211,6 +1214,9 @@ async def api_profile_load(request: Request):
             {"success": False, "error": "Access code required"},
             status_code=400,
         )
+
+    if not _cloud_code_allowed(access_code):
+        return JSONResponse({"success": False, "error": "Invalid access code"}, status_code=401)
 
     profile = profile_manager.load_profile(access_code, include_encrypted=True)
     if not profile.get("ok"):
