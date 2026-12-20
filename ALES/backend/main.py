@@ -11,6 +11,7 @@ Architecture:
 - Access Code SQLite auth (profile_manager.py)
 """
 import asyncio
+import hmac
 import json
 import os
 import re
@@ -1036,6 +1037,21 @@ async def list_sessions_endpoint(context: Annotated[UserContext, Depends(get_cur
 # Keys are stored encrypted in SQLite and decrypted per-session only.
 
 # ─── AUTH ENDPOINTS ──────────────────────────────────────────────
+# --- CLOUD MODE GATE ---
+def _cloud_code_allowed(access_code: str) -> bool:
+    if os.getenv("ALES_CLOUD_MODE", "").strip().lower() not in ("1", "true", "yes"):
+        return True
+    master = os.getenv("ALES_ACCESS_KEY") or ""
+    if len(master) < 12:
+        return False
+    return hmac.compare_digest(access_code.encode("utf-8"), master.encode("utf-8"))
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
 @app.post("/api/auth/login")
 async def auth_login(request: Request):
     """Authenticate with access code, create session, return JWT."""
@@ -1046,6 +1062,9 @@ async def auth_login(request: Request):
             {"success": False, "error": "Access code required"},
             status_code=400,
         )
+
+    if not _cloud_code_allowed(access_code):
+        return JSONResponse({"success": False, "error": "Invalid access code"}, status_code=401)
 
     # Verify access code and load profile (include encrypted keys for session)
     profile = profile_manager.load_profile(access_code, include_encrypted=True)
@@ -1097,6 +1116,9 @@ async def auth_register(request: Request):
             {"success": False, "error": "Access code must be at least 8 characters"},
             status_code=400,
         )
+
+    if not _cloud_code_allowed(access_code):
+        return JSONResponse({"success": False, "error": "Registration is closed on this server"}, status_code=403)
 
     # Save profile (encrypts keys, hashes access code)
     result = profile_manager.save_profile(access_code, name, keys)

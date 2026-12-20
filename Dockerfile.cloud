@@ -30,6 +30,7 @@ COPY ALES/railway/ ./railway/
 COPY --from=frontend-build /build/dist ./dist
 
 ENV PORT=10000
+ENV ALES_CLOUD_MODE=1
 EXPOSE 10000
 
 CMD ["python", "railway/main_cloud.py"]

@@ -157,6 +157,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.exempt_paths = set(exempt_paths or [
             "/health",
+            "/healthz",
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/verify",
