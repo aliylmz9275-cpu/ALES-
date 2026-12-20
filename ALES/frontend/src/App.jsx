@@ -108,7 +108,7 @@ function LoginScreen({ onAuthenticated }) {
 
   return (
     <div className="sd-login">
-      <div className="sd-login-panel sd-card">
+      <form className="sd-login-panel sd-card" onSubmit={handleLogin}>
         <div className="sd-login-header">
           <div className="sd-login-mark">A</div>
           <div className="sd-login-title">ALES</div>
@@ -141,7 +141,7 @@ function LoginScreen({ onAuthenticated }) {
           onClick={() => { setRegisterMode(!registerMode); setError('') }}>
           {registerMode ? '← Zaten bir kodum var' : 'Yeni erişim kodu oluştur'}
         </button>
-      </div>
+      </form>
     </div>
   )
 }
@@ -530,12 +530,23 @@ export default function App() {
 
   const capLog = (log) => log.slice(-500)
 
-  const connectWS = useCallback(() => {
+  const connectWS = useCallback(async () => {
     if (!authUser || !isMountedRef.current) return
     if (wsRef.current?.readyState === WebSocket.OPEN) return
     setReconnecting(true)
     try {
-      const ws = new WebSocket(WS_URL)
+      // Backend authenticates the socket with a session; get one using the access code.
+      let sid = ''
+      try {
+        const lr = await authFetch(`${API_URL}/api/auth/login`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_code: authUser.access_code })
+        })
+        const ld = await lr.json()
+        sid = ld.session_id || ''
+      } catch {}
+      if (!isMountedRef.current) return
+      const ws = new WebSocket(sid ? `${WS_URL}?session_id=${encodeURIComponent(sid)}` : WS_URL)
       wsRef.current = ws
       ws.onopen = () => { if (isMountedRef.current) { setConnected(true); setReconnecting(false) } }
       ws.onclose = () => {
@@ -701,18 +712,14 @@ export default function App() {
     </div>
   )
 
+  const closeOnMobile = () => { if (window.innerWidth <= 768) setSidebarOpen(false) }
+
   if (!authUser) return <LoginScreen onAuthenticated={u => setAuthUser(u)} />
 
   const doneTodos = todos.filter(t => t.status === 'done').length
 
   return (
     <div className="app-shell sd-shell">
-      {reconnecting && (
-        <div className="sd-status-banner sd-status-banner warn show">Bağlantı kesildi, yeniden bağlanılıyor</div>
-      )}
-      {!connected && !reconnecting && (
-        <div className="sd-status-banner sd-status-banner error show">Sunucuya bağlantı yok</div>
-      )}
       {permissionReq && (
         <PermissionModal command={permissionReq.command} onAllow={() => handlePermission(true)} onDeny={() => handlePermission(false)} />
       )}
@@ -735,11 +742,11 @@ export default function App() {
 
         <div className="sd-sidebar-section">
           {sidebarOpen && <div className="sd-sidebar-label">Görünüm</div>}
-          <button className={`sd-nav-item ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')} title="Konsol">
+          <button className={`sd-nav-item ${tab === 'chat' ? 'active' : ''}`} onClick={() => { setTab('chat'); closeOnMobile() }} title="Konsol">
             <span>⌘</span>
             {sidebarOpen && <span>Konsol</span>}
           </button>
-          <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => setTab('terminal')} title="Kayıtlar">
+          <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => { setTab('terminal'); closeOnMobile() }} title="Kayıtlar">
             <span>📄</span>
             {sidebarOpen && <span>Kayıtlar</span>}
           </button>
@@ -755,7 +762,7 @@ export default function App() {
             <div className="sd-sidebar-history">
               {conversations.map(c => (
                 <div key={c.id} className={`sd-history-item ${c.id === activeConvId && tab === 'chat' ? 'active' : ''}`}
-                  onClick={() => { setActiveConvId(c.id); setTab('chat') }}>
+                  onClick={() => { setActiveConvId(c.id); setTab('chat'); closeOnMobile() }}>
                   <span className="sd-history-title">{c.title}</span>
                   <button className="sd-history-del" onClick={e => deleteConv(e, c.id)} title="Sil">✕</button>
                 </div>
@@ -782,7 +789,15 @@ export default function App() {
         </div>
       </aside>
 
+      {sidebarOpen && <div className="sd-backdrop" onClick={() => setSidebarOpen(false)} />}
+
       <main className="sd-main">
+      {reconnecting && (
+        <div className="sd-status-banner sd-status-banner warn show">Bağlantı kesildi, yeniden bağlanılıyor</div>
+      )}
+      {!connected && !reconnecting && (
+        <div className="sd-status-banner sd-status-banner error show">Sunucuya bağlantı yok</div>
+      )}
         <header className="sd-topbar">
           <div className="sd-topbar-left">
             <button className="sd-btn sd-btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding: '5px 10px' }}>☰</button>
