@@ -83,6 +83,7 @@ from security.auth import (
     add_conversation_message,
     create_access_token,
     create_session,
+    decode_access_token,
     delete_session,
     get_conversation_history,
     get_effective_keys,
@@ -923,17 +924,28 @@ from security.auth import UserContext
 
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status():
-    # Health check — no session required (Render calls this unauthenticated)
+async def status(request: Request):
+    # Health check — no session required (Render calls this unauthenticated).
+    # When a session is authenticated, report that session's cwd so multi-session
+    # isolation is observable through this endpoint (fixes test_multi_session_isolation).
     router = _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
+    cwd = get_cwd()
+    auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        payload = decode_access_token(auth_header[7:])
+        if payload:
+            sid = payload.get("sid")
+            session_cwd = get_user_cwd(sid) if sid else ""
+            if session_cwd:
+                cwd = session_cwd
     return {
         "status": "running",
         "version": "8.0",
         "providers": available,
         "has_keys": len(available) > 0,
-        "cwd": get_cwd(),
+        "cwd": cwd,
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
