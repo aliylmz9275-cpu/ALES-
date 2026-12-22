@@ -1,0 +1,61 @@
+name: agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      gorev:
+        description: "Ne yapsın?"
+        required: true
+      dakika:
+        description: "En fazla kaç dakika (1-340)"
+        default: "10"
+
+permissions:
+  contents: write
+
+jobs:
+  calis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Kurulum
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv tool install --python 3.14 git+https://github.com/Alishahryar1/free-claude-code.git
+
+      - name: Ajan
+        env:
+          NIM_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+          GOREV: ${{ inputs.gorev }}
+          DAKIKA: ${{ inputs.dakika }}
+        run: |
+          mkdir -p ~/.fcc
+          printf 'NVIDIA_NIM_API_KEY="%s"\nMODEL="nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"\n' "$NIM_KEY" > ~/.fcc/.env
+          nohup fcc-server > /tmp/fcc.log 2>&1 &
+          sleep 30
+          timeout "${DAKIKA}m" fcc-claude -p "$GOREV" --dangerously-skip-permissions --verbose || { tail -n 50 /tmp/fcc.log; exit 1; }
+
+      - name: Sonucu gonder
+        if: always()
+        run: |
+          git config user.name "agent"
+          git config user.email "agent@users.noreply.github.com"
+          git checkout -b "agent/$GITHUB_RUN_ID"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Degisiklik yok"
+          else
+            git commit -m "agent: run $GITHUB_RUN_ID"
+            git push origin "agent/$GITHUB_RUN_ID"
+          fi
