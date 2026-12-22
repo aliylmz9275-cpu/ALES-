@@ -84,6 +84,7 @@ from security.auth import (
     create_access_token,
     create_session,
     delete_session,
+    decode_access_token,
     get_conversation_history,
     get_effective_keys,
     get_user_context,
@@ -923,17 +924,27 @@ from security.auth import UserContext
 
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status():
+async def status(request: Request):
     # Health check — no session required (Render calls this unauthenticated)
     router = _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
+    cwd = get_cwd()
+    # When an authenticated session is supplied, report that session's own cwd
+    # (sessions store cwd separately via POST /config).
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        payload = decode_access_token(authorization[len("Bearer "):])
+        if payload:
+            session_cwd = get_user_cwd(payload.get("sid", ""))
+            if session_cwd:
+                cwd = session_cwd
     return {
         "status": "running",
         "version": "8.0",
         "providers": available,
         "has_keys": len(available) > 0,
-        "cwd": get_cwd(),
+        "cwd": cwd,
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
