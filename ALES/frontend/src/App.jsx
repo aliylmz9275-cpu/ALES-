@@ -31,7 +31,6 @@ const MODES = [
   { id: 'performance', label: 'Performans', desc: 'Ağır yerel modüller kapatılır; işler bulut API\'lerine kaydırılır.', chain: ['fast', 'fallback'], fastPath: true },
   { id: 'heavy', label: 'Ağır modeller', desc: 'En güçlü modeller paralel çalışır. Fast Path kapalı, meclis açık.', chain: ['heavy', 'unrestricted', 'vision'], fastPath: false, multi: true },
   { id: 'council', label: 'Meclis', desc: 'Birden fazla modele aynı anda sorulur, bir model sonuçları değerlendirir.', chain: ['heavy', 'unrestricted', 'fallback'], fastPath: false, multi: true },
-  { id: 'big_ales', label: 'Büyük ALES', desc: 'Büyük orkestrator (Puter üzerinden, API anahtarı gerekmez).', chain: ['fast', 'fallback'], fastPath: false },
 ]
 
 // Selamla: gunune gore uygun turkce selam dondurur (TASARIM.MD 4.B)
@@ -469,6 +468,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth > 768 : true)
   const [tab, setTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
+  const [showAccount, setShowAccount] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
   const [settings, setSettings] = useState(() => {
     try { return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}') } catch { return {} }
@@ -771,9 +771,13 @@ export default function App() {
           {sidebarOpen && (
             <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ padding: '5px 10px', fontSize: 10, marginTop: 8, width: 'auto' }}>+ Yeni sohbet</button>
           )}
-          <div className="sd-vitals" style={{ marginTop: 10 }}>
-            <div className={`sd-vital ${connected ? 'on' : 'off'}`}><span className="sd-vital-dot" /></div>
-            <div className={`sd-vital ${thinking ? 'warn' : 'on'}`}><span className="sd-vital-dot" /></div>
+          <div className="sd-sidebar-actions" style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            <button className="sd-btn sd-btn-ghost" onClick={connectWS} title={connected ? 'Bağlantı zaten etkin' : 'Sunucuya yeniden bağlan'} style={{ flex: 1, minHeight: 44 }}>
+              {connected ? 'Bağlı' : 'Yeniden bağlan'}
+            </button>
+            <button className="sd-btn sd-btn-ghost" onClick={cancelAgent} disabled={!thinking} title={thinking ? 'Çalışan işi durdur' : 'Çalışan iş yok'} style={{ flex: 1, minHeight: 44 }}>
+              {thinking ? 'Durdur' : 'Boşta'}
+            </button>
           </div>
         </div>
 
@@ -790,14 +794,6 @@ export default function App() {
           <button className={`sd-nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setTab('search'); setShowTodos(false); closeOnMobile() }} title="Arama">
             <span>🔍</span>
             {sidebarOpen && <span>Arama</span>}
-          </button>
-          <button className={`sd-nav-item ${tab === 'projects' ? 'active' : ''}`} onClick={() => { setTab('projects'); setShowTodos(false); closeOnMobile() }} title="Projeler">
-            <span>📁</span>
-            {sidebarOpen && <span>Projeler</span>}
-          </button>
-          <button className={`sd-nav-item ${tab === 'memory' ? 'active' : ''}`} onClick={() => { setTab('memory'); setShowTodos(false); closeOnMobile() }} title="Hafıza">
-            <span>🧠</span>
-            {sidebarOpen && <span>Hafıza</span>}
           </button>
           <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Görev Listesi">
             <span>📋</span>
@@ -821,20 +817,22 @@ export default function App() {
         )}
 
         <div className="sd-sidebar-footer" style={{ marginTop: 'auto' }}>
-          <button className="sd-nav-item" onClick={() => setShowSettings(true)} title="Ayarlar">
-            <span>⚙️</span>
-            {sidebarOpen && <span>Ayarlar</span>}
+          <button className="sd-nav-item" onClick={() => setShowAccount(!showAccount)} title="Hesap">
+            <span>👤</span>
+            {sidebarOpen && <span>{showAccount ? 'Hesap' : authUser.name}</span>}
           </button>
-          {sidebarOpen && (
-            <div className="sd-profile-pill">
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink-dim)', fontSize: 10, fontFamily: 'var(--font-sans)' }}>
-                {authUser.name}
-              </span>
-              <button className="sd-btn sd-btn-ghost" onClick={logout} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, cursor: 'pointer' }}>
+          {sidebarOpen && showAccount && (
+            <div className="sd-account-card">
+              <div className="sd-account-name">{authUser.name}</div>
+              <button className="sd-btn sd-btn-danger" onClick={logout} style={{ width: '100%', minHeight: 44, marginTop: 8 }}>
                 Çıkış
               </button>
             </div>
           )}
+          <button className="sd-nav-item" onClick={() => setShowSettings(true)} title="Ayarlar" style={{ marginTop: sidebarOpen ? 10 : 0, minHeight: 44 }}>
+            <span>⚙️</span>
+            {sidebarOpen && <span>Ayarlar</span>}
+          </button>
         </div>
       </aside>
 
@@ -978,24 +976,6 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                </div>
-              </div>
-            )}
-
-            {tab === 'projects' && (
-              <div className="sd-panel-container">
-                <div className="sd-panel-header"><div className="sd-panel-title">Projeler</div></div>
-                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
-                  Projeler ekranı Aşama 6'da yapılacak.
-                </div>
-              </div>
-            )}
-
-            {tab === 'memory' && (
-              <div className="sd-panel-container">
-                <div className="sd-panel-header"><div className="sd-panel-title">Hafıza</div></div>
-                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
-                  Hafıza ekranı Aşama 5'te yapılacak.
                 </div>
               </div>
             )}
