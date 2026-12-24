@@ -409,8 +409,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         router = _get_router()
 
     if not router.providers:
-        # No provider keys available — cannot answer. Fail silently
-        # so no raw error appears in chat.
+        # No provider keys available — cannot answer. Tell the UI so the
+        # user sees an actionable error instead of an infinite loading state.
+        yield {"type": "error", "content": "AI yanıtı için yapılandırılmış sağlayıcı yok. Lütfen Ayarlar'dan en az bir API anahtarı ekleyin."}
         return
 
     # Get session-specific context
@@ -508,8 +509,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         # Get next available provider from router (handles failover)
         provider, client, model = await router.get_next_available()
         if not provider:
-            # All providers are temporarily unhealthy — fail silently,
-            # no raw error in chat.
+            # All providers are temporarily unhealthy — surface an error so
+            # the UI doesn't stay in an infinite loading state.
+            yield {"type": "error", "content": "Tüm sağlayıcılar geçici olarak kullanılamıyor. Lütfen kısa bir süre sonra tekrar deneyin."}
             return
 
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
@@ -1260,6 +1262,23 @@ async def api_profile_me(context: Annotated[UserContext, Depends(get_current_use
 def api_profiles_list(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """List profiles (admin only in future)."""
     return {"ok": True, "profiles": profile_manager.list_profiles()}
+
+
+@app.post("/api/profile/delete")
+async def api_profile_delete(request: Request):
+    """Delete a profile by access code (account management)."""
+    data = await request.json()
+    access_code = (data.get("access_code") or "").strip()
+    if not access_code:
+        return JSONResponse(
+            {"success": False, "error": "Access code required"},
+            status_code=400,
+        )
+    if not _cloud_code_allowed(access_code):
+        return JSONResponse({"success": False, "error": "Invalid access code"}, status_code=401)
+
+    ok = profile_manager.delete_profile(access_code)
+    return {"success": bool(ok), "message": "Profil silindi." if ok else "Profil bulunamadı."}
 
 
 @app.post("/speak")
