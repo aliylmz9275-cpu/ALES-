@@ -604,6 +604,7 @@ export default function App() {
               break
             case 'permission_request':
               setPermissionReq({ command: data.command, tool_call_id: data.tool_call_id })
+              setSidebarOpen(false)
               break
             case 'status':
               if (data.content?.includes('tamamlandı') || data.content?.includes('Task completed')) {
@@ -831,7 +832,7 @@ export default function App() {
               </button>
             </div>
           )}
-          <button className="sd-nav-item" onClick={() => setShowSettings(true)} title="Ayarlar" style={{ marginTop: sidebarOpen ? 10 : 0, minHeight: 44 }}>
+          <button className="sd-nav-item" onClick={() => { setShowSettings(true); setSidebarOpen(false) }} title="Ayarlar" style={{ marginTop: sidebarOpen ? 10 : 0, minHeight: 44 }}>
             <Icon name="settings" size={20} />
             {sidebarOpen && <span>Ayarlar</span>}
           </button>
@@ -849,7 +850,7 @@ export default function App() {
       )}
         <header className="sd-topbar">
           <div className="sd-topbar-left">
-            <button className="sd-btn sd-btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding: '5px 10px' }}><Icon name="menu" size={20} /></button>
+            <button className="sd-btn sd-btn-ghost" onClick={() => { setShowSettings(false); setSidebarOpen(v => !v) }} style={{ padding: '5px 10px' }}><Icon name="menu" size={20} /></button>
             <span className="sd-topbar-title">{tab === 'chat' ? 'ALES' : 'Kayıtlar'}</span>
           </div>
           <div className="sd-topbar-right">
@@ -865,7 +866,7 @@ export default function App() {
               <span className="sd-status-dot" style={{ background: connected ? 'var(--sage)' : 'var(--red)' }} />
               <span style={{ fontFamily: 'var(--font-sans)', fontSize: 10 }}>{connected ? 'Bağlı' : 'Çevrimdışı'}</span>
             </div>
-            <button className="sd-btn sd-btn-secondary" onClick={() => setShowSettings(true)} style={{ padding: '5px 12px', fontSize: 11 }}>Ayarlar</button>
+            <button className="sd-btn sd-btn-secondary" onClick={() => { setShowSettings(true); setSidebarOpen(false) }} style={{ padding: '5px 12px', fontSize: 11 }}>Ayarlar</button>
           </div>
         </header>
 

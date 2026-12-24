@@ -615,7 +615,8 @@ textarea::placeholder {
     margin-left: 0;
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
     overflow-y: auto;
-    z-index: var(--z-sidebar);
+    /* Mobilde butonlara tiklanabilmesi icin geri arkaplanin (350) ustunde */
+    z-index: 400;
   }
   .sd-sidebar.collapsed {
     margin-left: 0;
