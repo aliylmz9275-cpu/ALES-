@@ -34,6 +34,22 @@ const MODES = [
   { id: 'big_ales', label: 'Büyük ALES', desc: 'Büyük orkestrator (Puter üzerinden, API anahtarı gerekmez).', chain: ['fast', 'fallback'], fastPath: false },
 ]
 
+// Selamla: gunune gore uygun turkce selam dondurur (TASARIM.MD 4.B)
+const getGreeting = () => {
+  const h = new Date().getHours()
+  if (h < 12) return 'Günaydın'
+  if (h < 18) return 'Tünaydın'
+  return 'İyi akşamlar'
+}
+
+// Ana ekran kisayollari (TASARIM.MD 4.B)
+const SHORTCUTS = [
+  { id: 'chat', label: 'Sohbet', hint: 'ALES ile sohbete basla', message: 'Merhaba ALES, sohbete baslayalim.' },
+  { id: 'work', label: 'İş', hint: 'Is ortağı olarak calis', message: 'Is ortağı olarak bir gorev icin plus-eksi-risk-i ilk adim degerlendirmesi yap.' },
+  { id: 'research', label: 'Araştır', hint: 'Derin arastirma yap', message: 'Bir konuda derin arastirma yap ve kaynak linklerini belirt.' },
+  { id: 'task', label: 'Görev ver', hint: 'Gorev olustur ve takip et', message: 'Bir gorev olustur ve adimlari kaydet.' },
+]
+
 function authFetch(url, opts = {}) {
   return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
 }
@@ -827,18 +843,21 @@ export default function App() {
                 {messages.length === 0 && !thinking && (
                   <div className="sd-chat-empty">
                     <div className="sd-login-mark" style={{ width: 56, height: 56, fontSize: 24, marginBottom: 12 }}>A</div>
-                    <div className="sd-chat-title">ALES — yazılım arkadaşın</div>
+                    <div className="sd-chat-title">{getGreeting()}, Ali</div>
                     <div className="sd-chat-sub">
-                      Seninle birlikte kod yazan, düzenleyen ve düzeltme yapan bir sohbet.
+                      Bugün ne yapmak istersin? Aşağıdan bir kısayol seçebilir ya da aşağıya bir şeyler yazabilirsin.
                     </div>
                     <div className="suggestion-grid">
-                      {[
-                        "Bir 'Merhaba Dünya' Python dosyası oluştur ve çalıştır.",
-                        "Bu dizindeki dosyaları listele ve yapıyı anlamaya çalış.",
-                        "Kısa bir video oluşturan bir Python betiği yaz ve dene.",
-                        "Projedeki Python dosyalarını tara, kaç fonksiyon olduğunu bul.",
-                      ].map((p, i) => (
-                        <button key={i} className="suggestion-card sd-suggestion-card" onClick={() => sendMessage(p)}>{p}</button>
+                      {SHORTCUTS.map((s) => (
+                        <button
+                          key={s.id}
+                          className="suggestion-card sd-suggestion-card"
+                          onClick={() => sendMessage(s.message)}
+                          title={s.hint}
+                        >
+                          <div style={{ fontWeight: 700, fontFamily: 'var(--font-serif)' }}>{s.label}</div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: 2 }}>{s.hint}</div>
+                        </button>
                       ))}
                     </div>
                   </div>
