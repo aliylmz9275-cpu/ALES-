@@ -494,6 +494,8 @@ export default function App() {
   const [todos, setTodos] = useState([])
   const [cancelRequested, setCancelRequested] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [searchResults, setSearchResults] = useState([])
 
   const wsRef = useRef(null)
   const bottomRef = useRef(null)
@@ -672,6 +674,25 @@ export default function App() {
     }
   }
 
+  const runSearch = useCallback((q) => {
+    const term = q.toLowerCase().trim()
+    setSearchTerm(q)
+    if (!term) { setSearchResults([]); return }
+    const results = conversations.filter(c =>
+      c.title.toLowerCase().includes(term) ||
+      c.messages.some(m => m.content.toLowerCase().includes(term))
+    )
+    setSearchResults(results)
+  }, [conversations])
+
+  const loadConversation = useCallback((id) => {
+    setActiveConvId(id)
+    setTab('chat')
+    setSearchTerm('')
+    setSearchResults([])
+    closeOnMobile()
+  }, [])
+
   const deleteConv = (e, id) => {
     e.stopPropagation()
     setConversations(prev => {
@@ -765,6 +786,18 @@ export default function App() {
           <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => { setTab('terminal'); closeOnMobile() }} title="Kayıtlar">
             <span>📄</span>
             {sidebarOpen && <span>Kayıtlar</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setTab('search'); setShowTodos(false); closeOnMobile() }} title="Arama">
+            <span>🔍</span>
+            {sidebarOpen && <span>Arama</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'projects' ? 'active' : ''}`} onClick={() => { setTab('projects'); setShowTodos(false); closeOnMobile() }} title="Projeler">
+            <span>📁</span>
+            {sidebarOpen && <span>Projeler</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'memory' ? 'active' : ''}`} onClick={() => { setTab('memory'); setShowTodos(false); closeOnMobile() }} title="Hafıza">
+            <span>🧠</span>
+            {sidebarOpen && <span>Hafıza</span>}
           </button>
           <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Görev Listesi">
             <span>📋</span>
@@ -916,6 +949,53 @@ export default function App() {
                     return null
                   })}
                   <div ref={bottomRef} />
+                </div>
+              </div>
+            )}
+
+            {tab === 'search' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header">
+                  <div className="sd-panel-title">Arama</div>
+                </div>
+                <div style={{ padding: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Sohbetlerde ara</label>
+                    <input
+                      className="input"
+                      placeholder="İçerik veya başlıkta ara..."
+                      value={searchTerm}
+                      onChange={e => { setSearchTerm(e.target.value); runSearch(e.target.value) }}
+                    />
+                  </div>
+                  {searchResults.length === 0 && searchTerm.trim() !== '' && (
+                    <div style={{ color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11, padding: 10 }}>Eşleşen sohbet bulunamadı.</div>
+                  )}
+                  <div style={{ marginTop: 8 }}>
+                    {searchResults.map(c => (
+                      <div key={c.id} className="sd-history-item" onClick={() => loadConversation(c.id)}>
+                        <span className="sd-history-title">{c.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'projects' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header"><div className="sd-panel-title">Projeler</div></div>
+                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
+                  Projeler ekranı Aşama 6'da yapılacak.
+                </div>
+              </div>
+            )}
+
+            {tab === 'memory' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header"><div className="sd-panel-title">Hafıza</div></div>
+                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
+                  Hafıza ekranı Aşama 5'te yapılacak.
                 </div>
               </div>
             )}
