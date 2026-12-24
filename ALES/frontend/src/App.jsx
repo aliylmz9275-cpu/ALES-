@@ -51,7 +51,9 @@ function renderMarkdown(text) {
 
 // ─── LOGIN SCREEN ────────────────────────────────────────────────
 function LoginScreen({ onAuthenticated }) {
+  const [mode, setMode] = useState('login')
   const [accessCode, setAccessCode] = useState('')
+  const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -77,20 +79,58 @@ function LoginScreen({ onAuthenticated }) {
     finally { setLoading(false) }
   }
 
+  const handleRegister = async (e) => {
+    e.preventDefault()
+    const code = accessCode.trim()
+    const n = name.trim()
+    if (!code) { setError('Erişim kodunu girin.'); return }
+    if (code.length < 8) { setError('Erişim kodu en az 8 karakter olmalı.'); return }
+    if (!n) { setError('İsim giriniz.'); return }
+    setLoading(true); setError('')
+    try {
+      const res = await authFetch(`${API_URL}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_code: code, name: n, keys: {} })
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        localStorage.setItem(ACCESS_CODE_KEY, code)
+        onAuthenticated({ access_code: code, name: data.profile_name || n })
+      } else {
+        setError(data.error || 'Kayıt başarısız.')
+      }
+    } catch { setError('Sunucuya bağlanılamadı.') }
+    finally { setLoading(false) }
+  }
+
   return (
     <div className="sd-login">
-      <form className="sd-login-panel" onSubmit={handleLogin}>
+      <form className="sd-login-panel" onSubmit={mode === 'login' ? handleLogin : handleRegister}>
         <div className="sd-login-mark">A</div>
         <div className="sd-login-title">ALES</div>
-        <div className="sd-login-sub">Erişim kodunuzla giriş yapın.</div>
+        <div className="sd-login-sub">
+          {mode === 'login' ? 'Erişim kodunuzla giriş yapın.' : 'Yeni erişim kodu oluşturun.'}
+        </div>
         <div className="form-group">
           <label className="form-label">Erişim kodu</label>
           <input className="sd-input" type="password" placeholder="Erişim kodunuz..."
             value={accessCode} onChange={e => setAccessCode(e.target.value)} autoFocus />
         </div>
+        {mode === 'register' && (
+          <div className="form-group">
+            <label className="form-label">İsim</label>
+            <input className="sd-input" type="text" placeholder="İsminiz..."
+              value={name} onChange={e => setName(e.target.value)} />
+          </div>
+        )}
         {error && <div className="sd-badge-error">{error}</div>}
         <button type="submit" className="sd-btn sd-btn-primary" disabled={loading || !accessCode.trim()} style={{ width: '100%' }}>
-          {loading ? 'Doğrulanıyor...' : 'Giriş yap'}
+          {loading ? 'İşlem yapılıyor…' : mode === 'login' ? 'Giriş yap' : 'Kod oluştur'}
+        </button>
+        <button type="button" className="sd-btn sd-btn-ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}
+          style={{ width: '100%', marginTop: 8 }}>
+          {mode === 'login' ? 'Yeni hesap oluştur' : 'Zaten bir kodun var mı? Giriş yapın'}
         </button>
       </form>
     </div>
