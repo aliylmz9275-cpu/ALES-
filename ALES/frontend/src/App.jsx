@@ -84,7 +84,7 @@ function LoginScreen({ onAuthenticated }) {
     const code = accessCode.trim()
     const n = name.trim()
     if (!code) { setError('Erişim kodunu girin.'); return }
-    if (code.length < 8) { setError('Erişim kodu en az 8 karakter olmalı.'); return }
+    if (code.length < 4) { setError('Erişim kodu en az 4 karakter olmalı.'); return }
     if (!n) { setError('İsim giriniz.'); return }
     setLoading(true); setError('')
     try {

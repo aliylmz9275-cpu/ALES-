@@ -1113,9 +1113,9 @@ async def auth_register(request: Request):
             status_code=400,
         )
 
-    if len(access_code) < 8:
+    if len(access_code) < 4:
         return JSONResponse(
-            {"success": False, "error": "Access code must be at least 8 characters"},
+            {"success": False, "error": "Access code must be at least 4 characters"},
             status_code=400,
         )
 
