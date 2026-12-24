@@ -30,6 +30,7 @@ else:
 # JWT secret must be at least 32 bytes (256 bits) for HS256 per RFC 7518
 # In production, set ALES_JWT_SECRET environment variable with a secure random value
 
+from config_manager import get_provider_keys
 from security.crypto import decrypt_data, encrypt_data, is_encrypted
 from security.passwords import verify_access_code
 
@@ -298,7 +299,13 @@ def decrypt_user_keys(encrypted_keys: dict[str, str]) -> dict[str, str]:
 
 
 def get_effective_keys(session_id: str) -> dict[str, str]:
-    """Get effective API keys for a session (from profile + config override)."""
+    """Get effective API keys for a session (from profile + config override).
+
+    Session keys (encrypted profile) take precedence. Keys that are missing
+    from the session are filled from environment variables so cloud/Render
+    deployments (provider keys set as Render env vars) work without the user
+    saving keys in the UI. Key values are never logged.
+    """
     context = get_user_context(session_id)
     if not context:
         return {}
@@ -313,5 +320,10 @@ def get_effective_keys(session_id: str) -> dict[str, str]:
         for k, v in config_keys.items():
             if v and v.strip():
                 keys[k] = v.strip()
+
+    # Fill missing keys from environment (cloud Render env vars)
+    for name, val in get_provider_keys().items():
+        if not keys.get(name):
+            keys[name] = val
 
     return keys

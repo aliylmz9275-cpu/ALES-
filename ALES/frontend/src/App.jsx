@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import Icon from './icons'
 
 const isElectron = typeof window !== 'undefined' && window.ales?.isElectron
 const isLocalDev = typeof window !== 'undefined' && window.location.port === '5173'
@@ -31,7 +32,6 @@ const MODES = [
   { id: 'performance', label: 'Performans', desc: 'Ağır yerel modüller kapatılır; işler bulut API\'lerine kaydırılır.', chain: ['fast', 'fallback'], fastPath: true },
   { id: 'heavy', label: 'Ağır modeller', desc: 'En güçlü modeller paralel çalışır. Fast Path kapalı, meclis açık.', chain: ['heavy', 'unrestricted', 'vision'], fastPath: false, multi: true },
   { id: 'council', label: 'Meclis', desc: 'Birden fazla modele aynı anda sorulur, bir model sonuçları değerlendirir.', chain: ['heavy', 'unrestricted', 'fallback'], fastPath: false, multi: true },
-  { id: 'big_ales', label: 'Büyük ALES', desc: 'Büyük orkestrator (Puter üzerinden, API anahtarı gerekmez).', chain: ['fast', 'fallback'], fastPath: false },
 ]
 
 // Selamla: gunune gore uygun turkce selam dondurur (TASARIM.MD 4.B)
@@ -178,8 +178,12 @@ function PermissionModal({ command, onAllow, onDeny }) {
           {command}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="sd-btn sd-btn-ghost" onClick={onDeny} style={{ flex: 1 }}>🚫 Reddet</button>
-          <button className="sd-btn sd-btn-primary" onClick={onAllow} style={{ flex: 1 }}>✅ İzin ver</button>
+          <button className="sd-btn sd-btn-ghost" onClick={onDeny} style={{ flex: 1 }}>
+            <Icon name="close" size={16} /> Reddet
+          </button>
+          <button className="sd-btn sd-btn-primary" onClick={onAllow} style={{ flex: 1 }}>
+            <Icon name="check" size={16} /> İzin ver
+          </button>
         </div>
       </div>
     </div>
@@ -225,9 +229,9 @@ function SettingsModal({ accessCode, onClose }) {
           body: JSON.stringify(configData)
         })
       }
-      setMsg('✅ Ayarlar kaydedildi.')
+      setMsg('Ayarlar kaydedildi.')
       setKeys({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
-    } catch { setMsg('❌ Kayıt hatası.') }
+    } catch { setMsg('Kayıt hatası.') }
     finally { setSaving(false) }
   }
 
@@ -242,7 +246,7 @@ function SettingsModal({ accessCode, onClose }) {
       <div className="sd-card" style={{ maxWidth: 620, maxHeight: '92vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
         <div className="sd-panel-header">
           <div className="sd-panel-title">Ayarlar</div>
-          <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 11 }}>✕</button>
+          <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '4px 8px' }}><Icon name="close" size={16} /></button>
         </div>
         <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--sd-border-dim)', marginBottom: 8 }}>
           {tabs.map(t => (
@@ -264,7 +268,7 @@ function SettingsModal({ accessCode, onClose }) {
                   <div key={p.id} className="sd-provider-chip">
                     <div className={`sd-provider-dot ${showKey[p.key] ? 'ok' : 'warn'}`} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>
+                      <div style={{ fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 700 }}>
                         {p.name} {p.free && <span style={{ fontSize: 9, background: 'rgba(122, 154, 128, 0.14)', color: 'var(--sage)', padding: '1px 4px', borderRadius: 3, marginLeft: 6 }}>Ücretsiz</span>}
                       </div>
                       <div style={{ fontSize: 10, color: 'var(--ink-dim)', marginTop: 2 }}>{p.models.slice(0, 3).join(', ')}...</div>
@@ -281,7 +285,7 @@ function SettingsModal({ accessCode, onClose }) {
                       <button type="button" className="sd-btn sd-btn-ghost"
                         onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
                         style={{ padding: '4px 8px', fontSize: 10 }}>
-                        {showKey[p.key] ? '🙈' : '👁️'}
+                        {showKey[p.key] ? <Icon name="eyeoff" size={16} /> : <Icon name="eye" size={16} />}
                       </button>
                     </div>
                   </div>
@@ -299,7 +303,7 @@ function SettingsModal({ accessCode, onClose }) {
                         className={`sd-btn ${mode === m.id ? 'sd-btn-primary' : 'sd-btn-ghost'}`}
                         onClick={() => setMode(m.id)}
                         style={{ padding: '8px 10px', textAlign: 'left', fontSize: 10, minHeight: 52, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
-                        <div style={{ fontWeight: 700, letterSpacing: '0.05em' }}>{m.label}</div>
+                        <div style={{ fontWeight: 700 }}>{m.label}</div>
                         <div style={{ fontSize: 9, color: 'var(--ink-dim)', marginTop: 1 }}>{m.desc}</div>
                       </button>
                     ))}
@@ -355,7 +359,7 @@ function SettingsModal({ accessCode, onClose }) {
           </form>
         </div>
         <div style={{ padding: 10, borderTop: '1px solid var(--border-soft)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          {msg && <div className={`sd-badge ${msg.startsWith('✅') ? 'sd-badge-ok' : 'sd-badge-danger'}`} style={{ marginRight: 'auto' }}>{msg}</div>}
+          {msg && <div className={`sd-badge ${msg.startsWith('Ayarlar kaydedildi') ? 'sd-badge-ok' : 'sd-badge-danger'}`} style={{ marginRight: 'auto' }}>{msg}</div>}
           <button type="button" className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 12px' }}>Kapat</button>
           <button type="submit" className="sd-btn sd-btn-primary" disabled={saving} style={{ padding: '6px 14px' }}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
         </div>
@@ -366,13 +370,12 @@ function SettingsModal({ accessCode, onClose }) {
 
 // ─── TODO SIDEBAR (Skydive) ─────────────────────────────────────────────────
 function TodoSidebar({ todos, doneTodos, onClose }) {
-  const statusIcon = { pending: '○', in_progress: '◉', done: '✓' }
   const statusColor = { pending: 'var(--ink-dim)', in_progress: 'var(--accent)', done: 'var(--sage)' }
   return (
     <div className="sd-panel todo-panel" style={{ width: 300 }}>
       <div className="sd-panel-header">
-        <div className="sd-panel-title">GÖREV LİSTESİ</div>
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '2px 6px', fontSize: 10 }}>✕</button>
+        <div className="sd-panel-title">Görev listesi</div>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '2px 6px' }}><Icon name="close" size={16} /></button>
       </div>
       <div style={{ padding: 10 }}>
         {todos.length === 0 ? (
@@ -383,13 +386,11 @@ function TodoSidebar({ todos, doneTodos, onClose }) {
           <div className="todo-list">
             {todos.map(item => (
               <div key={item.id} className={`sd-card todo-item ${item.status}`} style={{ padding: 8, marginBottom: 6, fontFamily: 'var(--font-sans)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="todo-icon" style={{ color: statusColor[item.status] || 'var(--sd-text-dim)', fontWeight: 700 }}>
-                  {statusIcon[item.status] || '○'}
-                </span>
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: statusColor[item.status] || 'var(--sd-text-dim)', display: 'inline-block', flexShrink: 0 }} />
                 <span className="todo-text" style={{ flex: 1, textDecoration: item.status === 'done' ? 'line-through' : 'none', color: item.status === 'done' ? 'var(--sd-text-dim)' : 'var(--text-primary)' }}>
                   {item.text}
                 </span>
-                <span className="sd-badge sd-badge-neutral" style={{ fontSize: 9 }}>{item.status.toUpperCase()}</span>
+                <span className="sd-badge sd-badge-neutral" style={{ fontSize: 9 }}>{item.status}</span>
               </div>
             ))}
           </div>
@@ -469,6 +470,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth > 768 : true)
   const [tab, setTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
+  const [showAccount, setShowAccount] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
   const [settings, setSettings] = useState(() => {
     try { return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}') } catch { return {} }
@@ -602,6 +604,7 @@ export default function App() {
               break
             case 'permission_request':
               setPermissionReq({ command: data.command, tool_call_id: data.tool_call_id })
+              setSidebarOpen(false)
               break
             case 'status':
               if (data.content?.includes('tamamlandı') || data.content?.includes('Task completed')) {
@@ -771,36 +774,32 @@ export default function App() {
           {sidebarOpen && (
             <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ padding: '5px 10px', fontSize: 10, marginTop: 8, width: 'auto' }}>+ Yeni sohbet</button>
           )}
-          <div className="sd-vitals" style={{ marginTop: 10 }}>
-            <div className={`sd-vital ${connected ? 'on' : 'off'}`}><span className="sd-vital-dot" /></div>
-            <div className={`sd-vital ${thinking ? 'warn' : 'on'}`}><span className="sd-vital-dot" /></div>
+          <div className="sd-sidebar-actions" style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            <button className="sd-btn sd-btn-ghost" onClick={connectWS} title={connected ? 'Bağlantı zaten etkin' : 'Sunucuya yeniden bağlan'} style={{ flex: 1, minHeight: 44 }}>
+              {connected ? 'Bağlı' : 'Yeniden bağlan'}
+            </button>
+            <button className="sd-btn sd-btn-ghost" onClick={cancelAgent} disabled={!thinking} title={thinking ? 'Çalışan işi durdur' : 'Çalışan iş yok'} style={{ flex: 1, minHeight: 44 }}>
+              {thinking ? 'Durdur' : 'Boşta'}
+            </button>
           </div>
         </div>
 
         <div className="sd-sidebar-section">
           {sidebarOpen && <div className="sd-sidebar-label">Görünüm</div>}
           <button className={`sd-nav-item ${tab === 'chat' ? 'active' : ''}`} onClick={() => { setTab('chat'); closeOnMobile() }} title="Konsol">
-            <span>⌘</span>
+            <Icon name="terminal" size={20} />
             {sidebarOpen && <span>Konsol</span>}
           </button>
           <button className={`sd-nav-item ${tab === 'terminal' ? 'active' : ''}`} onClick={() => { setTab('terminal'); closeOnMobile() }} title="Kayıtlar">
-            <span>📄</span>
+            <Icon name="file" size={20} />
             {sidebarOpen && <span>Kayıtlar</span>}
           </button>
           <button className={`sd-nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setTab('search'); setShowTodos(false); closeOnMobile() }} title="Arama">
-            <span>🔍</span>
+            <Icon name="search" size={20} />
             {sidebarOpen && <span>Arama</span>}
           </button>
-          <button className={`sd-nav-item ${tab === 'projects' ? 'active' : ''}`} onClick={() => { setTab('projects'); setShowTodos(false); closeOnMobile() }} title="Projeler">
-            <span>📁</span>
-            {sidebarOpen && <span>Projeler</span>}
-          </button>
-          <button className={`sd-nav-item ${tab === 'memory' ? 'active' : ''}`} onClick={() => { setTab('memory'); setShowTodos(false); closeOnMobile() }} title="Hafıza">
-            <span>🧠</span>
-            {sidebarOpen && <span>Hafıza</span>}
-          </button>
           <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Görev Listesi">
-            <span>📋</span>
+            <Icon name="list" size={20} />
             {sidebarOpen && <span>Görevler {todos.length > 0 && <span className="sd-badge sd-badge-neutral">{doneTodos}/{todos.length}</span>}</span>}
           </button>
         </div>
@@ -813,7 +812,7 @@ export default function App() {
                 <div key={c.id} className={`sd-history-item ${c.id === activeConvId && tab === 'chat' ? 'active' : ''}`}
                   onClick={() => { setActiveConvId(c.id); setTab('chat'); closeOnMobile() }}>
                   <span className="sd-history-title">{c.title}</span>
-                  <button className="sd-history-del" onClick={e => deleteConv(e, c.id)} title="Sil">✕</button>
+                  <button className="sd-history-del" onClick={e => deleteConv(e, c.id)} title="Sil"><Icon name="close" size={14} /></button>
                 </div>
               ))}
             </div>
@@ -821,20 +820,22 @@ export default function App() {
         )}
 
         <div className="sd-sidebar-footer" style={{ marginTop: 'auto' }}>
-          <button className="sd-nav-item" onClick={() => setShowSettings(true)} title="Ayarlar">
-            <span>⚙️</span>
-            {sidebarOpen && <span>Ayarlar</span>}
+          <button className="sd-nav-item" onClick={() => setShowAccount(!showAccount)} title="Hesap">
+            <Icon name="user" size={20} />
+            {sidebarOpen && <span>{showAccount ? 'Hesap' : authUser.name}</span>}
           </button>
-          {sidebarOpen && (
-            <div className="sd-profile-pill">
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink-dim)', fontSize: 10, fontFamily: 'var(--font-sans)' }}>
-                {authUser.name}
-              </span>
-              <button className="sd-btn sd-btn-ghost" onClick={logout} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, cursor: 'pointer' }}>
+          {sidebarOpen && showAccount && (
+            <div className="sd-account-card">
+              <div className="sd-account-name">{authUser.name}</div>
+              <button className="sd-btn sd-btn-danger" onClick={logout} style={{ width: '100%', minHeight: 44, marginTop: 8 }}>
                 Çıkış
               </button>
             </div>
           )}
+          <button className="sd-nav-item" onClick={() => { setShowSettings(true); setSidebarOpen(false) }} title="Ayarlar" style={{ marginTop: sidebarOpen ? 10 : 0, minHeight: 44 }}>
+            <Icon name="settings" size={20} />
+            {sidebarOpen && <span>Ayarlar</span>}
+          </button>
         </div>
       </aside>
 
@@ -849,23 +850,23 @@ export default function App() {
       )}
         <header className="sd-topbar">
           <div className="sd-topbar-left">
-            <button className="sd-btn sd-btn-ghost" onClick={() => setSidebarOpen(v => !v)} style={{ padding: '5px 10px' }}>☰</button>
-            <span className="sd-topbar-title">{tab === 'chat' ? '⌘ ALES' : '📄 Kayıtlar'}</span>
+            <button className="sd-btn sd-btn-ghost" onClick={() => { setShowSettings(false); setSidebarOpen(v => !v) }} style={{ padding: '5px 10px' }}><Icon name="menu" size={20} /></button>
+            <span className="sd-topbar-title">{tab === 'chat' ? 'ALES' : 'Kayıtlar'}</span>
           </div>
           <div className="sd-topbar-right">
             {todos.length > 0 && (
               <button className="sd-btn sd-btn-ghost" onClick={() => setShowTodos(v => !v)} style={{ fontSize: 10, padding: '4px 10px' }}>
-                📋 {doneTodos}/{todos.length} görev
+                <Icon name="list" size={16} style={{ marginRight: 6 }} /> {doneTodos}/{todos.length} görev
               </button>
             )}
             {thinking && (
-              <button className="sd-btn sd-btn-danger" onClick={cancelAgent} style={{ fontSize: 10, padding: '4px 10px', marginRight: 8 }}>⏹ Durdur</button>
+              <button className="sd-btn sd-btn-danger" onClick={cancelAgent} style={{ fontSize: 10, padding: '4px 10px', marginRight: 8 }}><Icon name="close" size={16} /> Durdur</button>
             )}
             <div className="sd-status-indicator">
               <span className="sd-status-dot" style={{ background: connected ? 'var(--sage)' : 'var(--red)' }} />
               <span style={{ fontFamily: 'var(--font-sans)', fontSize: 10 }}>{connected ? 'Bağlı' : 'Çevrimdışı'}</span>
             </div>
-            <button className="sd-btn sd-btn-secondary" onClick={() => setShowSettings(true)} style={{ padding: '5px 12px', fontSize: 11 }}>Ayarlar</button>
+            <button className="sd-btn sd-btn-secondary" onClick={() => { setShowSettings(true); setSidebarOpen(false) }} style={{ padding: '5px 12px', fontSize: 11 }}>Ayarlar</button>
           </div>
         </header>
 
@@ -888,7 +889,7 @@ export default function App() {
                           onClick={() => sendMessage(s.message)}
                           title={s.hint}
                         >
-                          <div style={{ fontWeight: 700, fontFamily: 'var(--font-serif)' }}>{s.label}</div>
+                          <div style={{ fontWeight: 700, fontFamily: 'var(--font-sans)' }}>{s.label}</div>
                           <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: 2 }}>{s.hint}</div>
                         </button>
                       ))}
@@ -982,24 +983,6 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'projects' && (
-              <div className="sd-panel-container">
-                <div className="sd-panel-header"><div className="sd-panel-title">Projeler</div></div>
-                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
-                  Projeler ekranı Aşama 6'da yapılacak.
-                </div>
-              </div>
-            )}
-
-            {tab === 'memory' && (
-              <div className="sd-panel-container">
-                <div className="sd-panel-header"><div className="sd-panel-title">Hafıza</div></div>
-                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
-                  Hafıza ekranı Aşama 5'te yapılacak.
-                </div>
-              </div>
-            )}
-
             {showTodos && (
               <TodoSidebar todos={todos} doneTodos={doneTodos} onClose={() => setShowTodos(false)} />
             )}
@@ -1019,10 +1002,10 @@ export default function App() {
                   style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
                 />
                 <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-                  disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}>↑</button>
+                  disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}><Icon name="send" size={16} /></button>
               </div>
               <div className="sd-composer-hint">
-                8 araç aktif · {connected ? '🟢 Bağlı' : '🔴 Çevrimdışı'} · Shift+Enter yeni satır
+                8 araç aktif · {connected ? 'Bağlı' : 'Çevrimdışı'} · Shift+Enter yeni satır
               </div>
             </div>
           )}
