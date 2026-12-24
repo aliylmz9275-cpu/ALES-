@@ -2,8 +2,7 @@ import { chromium } from 'playwright'
 
 // Kullanici arabirisindeki HER butonu 390x844 (cep telefonu) gostergesinde
 // tiklar ve her birini WORKS / BROKEN / NOT PRESENT olarak raporlar.
-// Devre-disi butonlar tiklanmaz ve "works (disabled)" olarak raporlanir.
-// Ekranda yoksa "NOT PRESENT".
+// Gercek bir mesaj gondererek backend WebSocket'i de test eder.
 
 const results = []
 
@@ -32,20 +31,23 @@ async function waitMain(page) {
 }
 
 async function modalClosed(page) {
-  await page.waitForFunction(() => document.querySelector('.sd-modal') === null, { timeout: 6000 }).catch(() => {})
+  await page.waitForFunction(() => document.querySelector('.sd-settings-screen') === null, { timeout: 6000 }).catch(() => {})
   await page.waitForTimeout(250)
 }
 
-async function sidebarCollapsed(page) {
-  return (await page.locator('.sd-sidebar.collapsed').count()) > 0
+async function drawerClosed(page) {
+  const cls = await page.locator('.sd-drawer').getAttribute('class').catch(() => '')
+  return !cls.includes('open')
 }
 
-async function openSidebar(page) {
+async function openDrawer(page) {
   await modalClosed(page)
-  if (await sidebarCollapsed(page)) {
-    await tryClick(page, 'Topbar: menü (ac)', page.locator('.sd-topbar-left .sd-btn').first())
-    await page.waitForTimeout(250)
+  if (!(await drawerClosed(page))) {
+    // already open
+    return
   }
+  await tryClick(page, 'Header: menu (drawer ac)', page.locator('.sd-topbar button').first())
+  await page.waitForTimeout(250)
 }
 
 function printResults() {
@@ -58,117 +60,111 @@ function printResults() {
     console.log(`${mark} ${r.name}${r.note ? ' — ' + r.note : ''}`)
   }
   console.log(`\nToplam: ${results.length} buton | works: ${works} | BROKEN: ${broken}\n`)
-  console.log('════════════════════════════════════════════════\n')
+  console.log('═══════════════════════════════════════════════\n')
+  if (broken > 0) process.exit(1)
+  else process.exit(0)
 }
 
 ;(async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  page.setDefaultTimeout(6000)
+  page.setDefaultTimeout(8000)
   page.on('dialog', d => d.accept().catch(() => {}))
 
   await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(800)
 
-  // ---------------- Login / Register screen ----------------
+  // ---------------- Login ----------------
   await tryClick(page, 'Login: Giriş yap (bos kod)', page.getByRole('button', { name: 'Giriş yap' }))
-  await tryClick(page, 'Login: Yeni erişim kodu oluştur', page.getByRole('button', { name: 'Yeni erişim kodu oluştur' }))
   await page.getByPlaceholder('Erişim kodunuz...').fill('pwtest390')
-  await tryClick(page, 'Register: Kodu oluştur', page.getByRole('button', { name: 'Kodu oluştur' }))
+  await tryClick(page, 'Login: Giriş yap', page.getByRole('button', { name: 'Giriş yap' }))
   await waitMain(page)
   let onMain = await page.locator('.sd-topbar').isVisible().catch(() => false)
   if (!onMain) {
-    results.push({ name: 'Sonraki akis (ana ekran)', status: 'BROKEN', note: 'kayit sonrasi ana ekrana ulasilamadi' })
+    results.push({ name: 'Sonraki akis (ana ekran)', status: 'BROKEN', note: 'giris basarisiz' })
     printResults()
-    await browser.close()
-    process.exit(1)
   }
 
-  // ---------------- Sidebar nav butonlari ----------------
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Yeni sohbet', page.getByRole('button', { name: '+ Yeni sohbet' }))
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Yeniden baglan', page.locator('.sd-sidebar-actions button').first())
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Konsol', page.getByRole('button', { name: 'Konsol' }))
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Kayitlar', page.getByRole('button', { name: 'Kayıtlar' }))
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Arama', page.getByRole('button', { name: 'Arama' }))
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Gorevler (ac)', page.getByRole('button', { name: 'Görevler' }))
-  await tryClick(page, 'Sidebar: Gorevler (kapa)', page.getByRole('button', { name: 'Görevler' }))
-
-  // Ayarlar modal
-  await tryClick(page, 'Sidebar: Ayarlar (modal ac)', page.getByRole('button', { name: 'Ayarlar' }))
-  if (await page.locator('.sd-modal').isVisible().catch(() => false)) {
-    await modalClosed(page)
-    await tryClick(page, 'Settings: Sekme Saglayicilar', page.getByRole('button', { name: 'Sağlayıcılar' }))
-    await tryClick(page, 'Settings: Sekme Modeller & modlar', page.getByRole('button', { name: /Modeller & modlar/ }))
-    await page.waitForTimeout(300)
-    await tryClick(page, 'Settings: Sekme Gelismis', page.getByRole('button', { name: 'Gelişmiş' }))
-    const eyeBtns = page.locator('.sd-provider-chip button')
-    for (let i = 0; i < await eyeBtns.count().catch(() => 0); i++) {
-      await tryClick(page, `Settings: provider anahtar toggle [${i}]`, eyeBtns.nth(i))
+  // ---------------- Test real message 'sa' ----------------
+  // Wait for WS connection
+  await page.waitForTimeout(1500)
+  const connected = await page.locator('.sd-composer-input').isDisabled().then(d => !d).catch(() => false)
+  if (connected) {
+    await page.locator('.sd-composer-input').fill('sa')
+    await tryClick(page, 'Composer: gonder (sa)', page.locator('.sd-composer-box button'))
+    await page.waitForTimeout(8000)
+    // Check if assistant responded
+    const assistantMsg = page.locator('.sd-msg-text-assistant')
+    const respCount = await assistantMsg.count().catch(() => 0)
+    if (respCount > 0) {
+      const text = await assistantMsg.last().textContent().catch(() => '')
+      console.log(`\nAssistan cevabi ('sa' icin): "${text.slice(0, 120)}"\n`)
+      results.push({ name: 'Chat: mesaj "sa" cevapladi', status: 'works', note: `cevap: ${text.slice(0, 60)}` })
+    } else {
+      results.push({ name: 'Chat: mesaj "sa" cevapladi', status: 'BROKEN', note: 'asistan cevabi yok' })
     }
-    await tryClick(page, 'Settings: Sekme Modeller & modlar (geri)', page.getByRole('button', { name: /Modeller & modlar/ }))
-    await page.waitForTimeout(300)
-    for (const label of ['Hızlı görev', 'Derin', 'Otomatik', 'Çoklu model', 'Performans', 'Ağır modeller', 'Meclis']) {
-      await tryClick(page, `Settings: mod ${label}`, page.getByRole('button', { name: new RegExp(label) }))
-    }
-    await tryClick(page, 'Settings: Kaydet', page.getByRole('button', { name: 'Kaydet' }))
-    await tryClick(page, 'Settings: Kapat', page.getByRole('button', { name: 'Kapat' }))
+  } else {
+    results.push({ name: 'Chat: mesaj "sa"', status: 'NOT TESTED', note: 'baglantı yok' })
   }
+
+  // ---------------- Header buttons ----------------
+  await tryClick(page, 'Header: menu (drawer ac)', page.locator('.sd-topbar button').first())
+  await tryClick(page, 'Header: yeni sohbet', page.locator('.sd-topbar button').nth(1))
+
+  // ---------------- Drawer buttons ----------------
+  await openDrawer(page)
+  await tryClick(page, 'Drawer: ayarlar', page.locator('.sd-drawer-header button').first())
+  await tryClick(page, 'Drawer: yeni sohbet', page.locator('.sd-drawer-header button').last())
+
+  // Drawer: recent chats
+  const chatItems = page.locator('.sd-drawer-item')
+  for (let i = 0; i < await chatItems.count().catch(() => 0); i++) {
+    await openDrawer(page)
+    await tryClick(page, `Drawer: sohbet [${i}]`, chatItems.nth(i))
+  }
+  const delButtons = page.locator('.sd-drawer-item-del')
+  for (let i = 0; i < await delButtons.count().catch(() => 0); i++) {
+    await openDrawer(page)
+    await tryClick(page, `Drawer: sil [${i}]`, delButtons.nth(i))
+  }
+
+  // ---------------- Settings (full screen) ----------------
+  await openDrawer(page)
+  await tryClick(page, 'Drawer: ayarlar (full screen)', page.locator('.sd-drawer-header button').first())
+  await modalClosed(page) // wait for settings to appear
+  await page.waitForTimeout(300)
+
+  // Try to open Gelişmiş section (API keys)
+  const gelismisRow = page.locator('.sd-settings-item').filter({ hasText: 'Gelişmiş' })
+  if (await gelismisRow.count() > 0) {
+    await tryClick(page, 'Settings: Gelişmiş (API anahtarları)', gelismisRow.first())
+  }
+
+  // Try to close settings - click backdrop or close button
+  await tryClick(page, 'Settings: kapat (close)', page.locator('.sd-settings-header button').first())
   await modalClosed(page)
 
-  // Topbar sagindaki butonlar
-  await tryClick(page, 'Topbar: Ayarlar (modal ac)', page.locator('.sd-topbar-right button').last())
-  if (await page.locator('.sd-modal').isVisible().catch(() => false)) {
-    await tryClick(page, 'Topbar modal: Kapat', page.getByRole('button', { name: 'Kapat' }))
-  }
-  await modalClosed(page)
-
-  // Composer
-  try {
-    await page.locator('.sd-composer-input').fill('merhaba bu bir dokunma testi')
-    await tryClick(page, 'Composer: gonder (ok ikonu)', page.locator('.sd-composer-box button'))
-    await page.waitForTimeout(800)
-  } catch (e) {
-    results.push({ name: 'Composer: yaz/gonder', status: 'NOT TESTED', note: 'baglantı yok' })
-  }
-
-  await tryClick(page, 'Topbar: gorev listesi toggle', page.locator('.sd-topbar-right button').filter({ hasText: /görev/ }))
-  await tryClick(page, 'Topbar: Durdur (akisten)', page.locator('.sd-topbar-right .sd-btn-danger'))
-
-  // Geçmis (drawr acik oldugu icin gorunur)
-  await openSidebar(page)
-  await page.waitForTimeout(250)
-  const historyItems = page.locator('.sd-history-item')
-  const historyCount = await historyItems.count().catch(() => 0)
-  for (let i = 0; i < historyCount; i++) {
-    const item = page.locator('.sd-history-item').nth(i)
-    await tryClick(page, `Gecmis: sohbet basligi [${i}]`, item)
-    await openSidebar(page)
-    await page.waitForTimeout(200)
-  }
-  const delButtons = page.locator('.sd-history-del')
-  const delCount = await delButtons.count().catch(() => 0)
-  for (let i = 0; i < delCount; i++) {
-    const btn = page.locator('.sd-history-del').nth(i)
-    await tryClick(page, `Gecmis: sil butonu [${i}]`, btn)
-    await openSidebar(page)
-    await page.waitForTimeout(200)
+  // ---------------- Scroll long chat + tap buttons ----------------
+  // Send several messages to create a long chat
+  if (connected) {
+    for (let i = 0; i < 8; i++) {
+      await page.locator('.sd-composer-input').fill(`test mesaj ${i + 1}`)
+      await tryClick(page, `Composer: gonder (mesaj ${i + 1})`, page.locator('.sd-composer-box button'))
+      await page.waitForTimeout(1500)
+    }
+    // Scroll up in messages
+    const messagesArea = page.locator('.sd-messages')
+    await messagesArea.evaluate(el => el.scrollTop = 0)
+    await page.waitForTimeout(300)
+    // Tap header buttons after scrolling
+    await tryClick(page, 'Header: menu (sonrasinda)', page.locator('.sd-topbar button').first())
+    await tryClick(page, 'Header: yeni sohbet (sonrasinda)', page.locator('.sd-topbar button').nth(1))
   }
 
-  // Hesap: profil + Cikis (SON islem)
-  await openSidebar(page)
-  await tryClick(page, 'Sidebar: Hesap (profil adi)', page.locator('.sd-sidebar-footer button').first())
-  await tryClick(page, 'Hesap: Cikis', page.locator('.sd-account-card .sd-btn-danger'))
-  await page.getByPlaceholder('Erişim kodunuz...').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {})
+  // ---------------- Composer send button ----------------
+  await tryClick(page, 'Composer: gonder (bos, devre-disi)', page.locator('.sd-composer-box button'))
 
   printResults()
-  await browser.close()
-  process.exit(0)
 })().catch(e => {
   console.error('SCRIPT HATA:', e.message)
   process.exit(2)

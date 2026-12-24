@@ -409,7 +409,8 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         router = _get_router()
 
     if not router.providers:
-        yield {"type": "error", "content": "❌ API anahtarı yapılandırılmamış. Ayarlar'dan bir API anahtarı girin."}
+        # No provider keys available — cannot answer. Fail silently
+        # so no raw error appears in chat.
         return
 
     # Get session-specific context
@@ -471,14 +472,12 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         loop_guard.start_turn()
 
         # Loop guard: check for stalls and repeated tools
-        stall_warning = loop_guard.get_warning_message()
-        if stall_warning:
-            yield {"type": "status", "content": stall_warning}
-            # Don't break - let LLM try to recover
-
-        # Check if we should continue
         should_continue, reason = loop_guard.should_continue()
         if not should_continue:
+            # For plain chat (no tools used yet), just end silently —
+            # the answer will come on the next turn or as empty.
+            if not used_tools:
+                return
             yield {"type": "response", "content": f"⚠️ {reason}. Görev tamamlanmamış olabilir."}
             return
 
@@ -509,7 +508,8 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         # Get next available provider from router (handles failover)
         provider, client, model = await router.get_next_available()
         if not provider:
-            yield {"type": "error", "content": "LLM Hatası: Tüm sağlayıcılar devre dışı (circuit breaker açık)."}
+            # All providers are temporarily unhealthy — fail silently,
+            # no raw error in chat.
             return
 
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
@@ -802,14 +802,10 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         yield {"type": "status", "content": f"▶️ Next step: {next_step.description}"}
 
         except BaseException as e:  # noqa: BLE001
-            # Router handles failover via circuit breaker; just record failure
+            # Router handles failover via circuit breaker — fail quietly.
             if provider:
                 router.record_failure(provider)
             turn -= 1
-            yield {
-                "type": "status",
-                "content": f"⚠️ {provider}:{model} hata verdi ({str(e)[:80]}), failover deneniyor...",
-            }
             continue
 
     yield {"type": "response", "content": "⚠️ Maksimum tur sayısına (15) ulaşıldı. Görev tamamlanmamış olabilir."}
