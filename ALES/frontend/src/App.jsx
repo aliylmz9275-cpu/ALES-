@@ -1016,7 +1016,7 @@ export default function App() {
                   placeholder={connected ? "ALES'e bir kodlama görevi verin... (Enter = gönder, Shift+Enter = yeni satır)" : 'Bağlanıyor...'}
                   disabled={!connected}
                   rows={1}
-                  style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
+                  style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
                 />
                 <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
                   disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}>↑</button>

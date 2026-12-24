@@ -529,12 +529,21 @@ textarea::placeholder {
   font-style: italic;
 }
 
-/ ── Form controls in login/settings ── */
+/* ── Form controls in login/settings ── (dokunma hedefi ≥44px, TASARIM.MD §3) */
 .sd-input {
   font-family: var(--font-sans);
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--text-sm);
 }
+.sd-input:hover { border-color: var(--line); }
+.sd-input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 
-/ ── Badge used in login ── */
+/* ── Badge used in login ── */
 .sd-badge {
   font-family: var(--font-serif);
   font-size: var(--text-xs);
@@ -698,6 +707,7 @@ textarea::placeholder {
   align-items: center;
   gap: var(--space-2);
   padding: 9px 12px;
+  min-height: 44px;
   border-radius: var(--radius);
   border: 1px solid transparent;
   color: var(--text-soft);
