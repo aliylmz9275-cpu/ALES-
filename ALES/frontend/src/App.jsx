@@ -34,6 +34,22 @@ const MODES = [
   { id: 'big_ales', label: 'Büyük ALES', desc: 'Büyük orkestrator (Puter üzerinden, API anahtarı gerekmez).', chain: ['fast', 'fallback'], fastPath: false },
 ]
 
+// Selamla: gunune gore uygun turkce selam dondurur (TASARIM.MD 4.B)
+const getGreeting = () => {
+  const h = new Date().getHours()
+  if (h < 12) return 'Günaydın'
+  if (h < 18) return 'Tünaydın'
+  return 'İyi akşamlar'
+}
+
+// Ana ekran kisayollari (TASARIM.MD 4.B)
+const SHORTCUTS = [
+  { id: 'chat', label: 'Sohbet', hint: 'ALES ile sohbete basla', message: 'Merhaba ALES, sohbete baslayalim.' },
+  { id: 'work', label: 'İş', hint: 'Is ortağı olarak calis', message: 'Is ortağı olarak bir gorev icin plus-eksi-risk-i ilk adim degerlendirmesi yap.' },
+  { id: 'research', label: 'Araştır', hint: 'Derin arastirma yap', message: 'Bir konuda derin arastirma yap ve kaynak linklerini belirt.' },
+  { id: 'task', label: 'Görev ver', hint: 'Gorev olustur ve takip et', message: 'Bir gorev olustur ve adimlari kaydet.' },
+]
+
 function authFetch(url, opts = {}) {
   return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
 }
@@ -478,6 +494,8 @@ export default function App() {
   const [todos, setTodos] = useState([])
   const [cancelRequested, setCancelRequested] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [searchResults, setSearchResults] = useState([])
 
   const wsRef = useRef(null)
   const bottomRef = useRef(null)
@@ -656,6 +674,25 @@ export default function App() {
     }
   }
 
+  const runSearch = useCallback((q) => {
+    const term = q.toLowerCase().trim()
+    setSearchTerm(q)
+    if (!term) { setSearchResults([]); return }
+    const results = conversations.filter(c =>
+      c.title.toLowerCase().includes(term) ||
+      c.messages.some(m => m.content.toLowerCase().includes(term))
+    )
+    setSearchResults(results)
+  }, [conversations])
+
+  const loadConversation = useCallback((id) => {
+    setActiveConvId(id)
+    setTab('chat')
+    setSearchTerm('')
+    setSearchResults([])
+    closeOnMobile()
+  }, [])
+
   const deleteConv = (e, id) => {
     e.stopPropagation()
     setConversations(prev => {
@@ -750,6 +787,18 @@ export default function App() {
             <span>📄</span>
             {sidebarOpen && <span>Kayıtlar</span>}
           </button>
+          <button className={`sd-nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setTab('search'); setShowTodos(false); closeOnMobile() }} title="Arama">
+            <span>🔍</span>
+            {sidebarOpen && <span>Arama</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'projects' ? 'active' : ''}`} onClick={() => { setTab('projects'); setShowTodos(false); closeOnMobile() }} title="Projeler">
+            <span>📁</span>
+            {sidebarOpen && <span>Projeler</span>}
+          </button>
+          <button className={`sd-nav-item ${tab === 'memory' ? 'active' : ''}`} onClick={() => { setTab('memory'); setShowTodos(false); closeOnMobile() }} title="Hafıza">
+            <span>🧠</span>
+            {sidebarOpen && <span>Hafıza</span>}
+          </button>
           <button className={`sd-nav-item ${showTodos ? 'active' : ''}`} onClick={() => setShowTodos(v => !v)} title="Görev Listesi">
             <span>📋</span>
             {sidebarOpen && <span>Görevler {todos.length > 0 && <span className="sd-badge sd-badge-neutral">{doneTodos}/{todos.length}</span>}</span>}
@@ -827,18 +876,21 @@ export default function App() {
                 {messages.length === 0 && !thinking && (
                   <div className="sd-chat-empty">
                     <div className="sd-login-mark" style={{ width: 56, height: 56, fontSize: 24, marginBottom: 12 }}>A</div>
-                    <div className="sd-chat-title">ALES — yazılım arkadaşın</div>
+                    <div className="sd-chat-title">{getGreeting()}, Ali</div>
                     <div className="sd-chat-sub">
-                      Seninle birlikte kod yazan, düzenleyen ve düzeltme yapan bir sohbet.
+                      Bugün ne yapmak istersin? Aşağıdan bir kısayol seçebilir ya da aşağıya bir şeyler yazabilirsin.
                     </div>
                     <div className="suggestion-grid">
-                      {[
-                        "Bir 'Merhaba Dünya' Python dosyası oluştur ve çalıştır.",
-                        "Bu dizindeki dosyaları listele ve yapıyı anlamaya çalış.",
-                        "Kısa bir video oluşturan bir Python betiği yaz ve dene.",
-                        "Projedeki Python dosyalarını tara, kaç fonksiyon olduğunu bul.",
-                      ].map((p, i) => (
-                        <button key={i} className="suggestion-card sd-suggestion-card" onClick={() => sendMessage(p)}>{p}</button>
+                      {SHORTCUTS.map((s) => (
+                        <button
+                          key={s.id}
+                          className="suggestion-card sd-suggestion-card"
+                          onClick={() => sendMessage(s.message)}
+                          title={s.hint}
+                        >
+                          <div style={{ fontWeight: 700, fontFamily: 'var(--font-serif)' }}>{s.label}</div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: 2 }}>{s.hint}</div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -901,6 +953,53 @@ export default function App() {
               </div>
             )}
 
+            {tab === 'search' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header">
+                  <div className="sd-panel-title">Arama</div>
+                </div>
+                <div style={{ padding: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Sohbetlerde ara</label>
+                    <input
+                      className="input"
+                      placeholder="İçerik veya başlıkta ara..."
+                      value={searchTerm}
+                      onChange={e => { setSearchTerm(e.target.value); runSearch(e.target.value) }}
+                    />
+                  </div>
+                  {searchResults.length === 0 && searchTerm.trim() !== '' && (
+                    <div style={{ color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11, padding: 10 }}>Eşleşen sohbet bulunamadı.</div>
+                  )}
+                  <div style={{ marginTop: 8 }}>
+                    {searchResults.map(c => (
+                      <div key={c.id} className="sd-history-item" onClick={() => loadConversation(c.id)}>
+                        <span className="sd-history-title">{c.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'projects' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header"><div className="sd-panel-title">Projeler</div></div>
+                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
+                  Projeler ekranı Aşama 6'da yapılacak.
+                </div>
+              </div>
+            )}
+
+            {tab === 'memory' && (
+              <div className="sd-panel-container">
+                <div className="sd-panel-header"><div className="sd-panel-title">Hafıza</div></div>
+                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--font-sans)', fontSize: 11 }}>
+                  Hafıza ekranı Aşama 5'te yapılacak.
+                </div>
+              </div>
+            )}
+
             {showTodos && (
               <TodoSidebar todos={todos} doneTodos={doneTodos} onClose={() => setShowTodos(false)} />
             )}
@@ -917,7 +1016,7 @@ export default function App() {
                   placeholder={connected ? "ALES'e bir kodlama görevi verin... (Enter = gönder, Shift+Enter = yeni satır)" : 'Bağlanıyor...'}
                   disabled={!connected}
                   rows={1}
-                  style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
+                  style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
                 />
                 <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
                   disabled={!connected || !input.trim()} style={{ padding: '8px 16px', alignSelf: 'flex-end' }}>↑</button>
