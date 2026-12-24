@@ -175,6 +175,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         path = request.url.path
 
+        # WebSocket upgrade requests are authenticated by the WebSocket endpoint itself
+        if request.headers.get("upgrade", "").lower() == "websocket":
+            return await call_next(request)
+
         # Check if path is exempt
         if path in self.exempt_paths:
             return await call_next(request)

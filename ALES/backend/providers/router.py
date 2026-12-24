@@ -219,6 +219,13 @@ class ProviderClient:
                 last_error = e
                 self.circuit_breaker.record_failure()
                 self._errors.append({"time": time.time(), "error": str(e)})
+                # 401 Unauthorized means the API key is invalid — retrying won't help.
+                # Mark the circuit OPEN immediately so the router skips this provider.
+                err_msg = str(e)
+                if "401" in err_msg or "unauthorized" in err_msg.lower():
+                    self.circuit_breaker._state = CircuitState.OPEN
+                    self.circuit_breaker._last_failure_time = time.time()
+                    break
 
                 if attempt < self.config.max_retries - 1:
                     delay = min(
