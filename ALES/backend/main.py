@@ -69,7 +69,7 @@ import profile_manager
 import voice
 
 # Local
-from config_manager import BASE_SYSTEM, load_config
+from config_manager import BASE_SYSTEM, load_config, get_provider_keys
 from cost_tracker import (
     get_all_sessions_cost,
     get_session_cost,
@@ -205,10 +205,16 @@ _router: LLMRouter | None = None
 
 
 def _get_router() -> LLMRouter:
-    """Get or create the global router instance."""
+    """Get or create the global router instance.
+
+    Cloud deployments set provider keys as Render environment variables, so
+    initialize the global router from them. Otherwise the fallback path (no
+    session keys) and /status report an empty provider pool and chat answers
+    "API anahtari yapilandirilmamis".
+    """
     global _router
     if _router is None:
-        _router = initialize_router()
+        _router = initialize_router(keys=get_provider_keys())
     return _router
 
 

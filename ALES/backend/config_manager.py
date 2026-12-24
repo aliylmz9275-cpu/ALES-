@@ -187,6 +187,29 @@ def load_config() -> dict:
             except: pass
     return {'groq_key': '', 'cerebras_key': '', 'gemini_key': '', 'sambanova_key': '', 'openrouter_key': '', 'nvidia_key': ''}
 
+
+def get_provider_keys() -> dict[str, str]:
+    """Resolve each provider key from config.json, then env vars.
+
+    Cloud/CI deployments set provider keys as Render environment variables
+    (e.g. GROQ_API_KEY) but never write them to config.json. This function
+    returns only the providers that actually have a usable key, so the
+    global router can be initialized from env keys in cloud mode.
+
+    GUVENLIK: anahtar degerleri hicbir zaman yazdirilmaz/loglanmaz -- sadece
+    var/yok durumu dondurulur. Ayni key'i hem config hem env'de varsa config
+    kazanir (env'e asla ezilmez, bkz. load_env_file kurali 1).
+    """
+    keys: dict[str, str] = {}
+    cfg = load_config()
+    for name, env_name in _ENV_KEY_MAP.items():
+        val = (cfg.get(name) or "").strip()
+        if not val:
+            val = (os.environ.get(env_name) or "").strip()
+        if val and _credential_usable(name, val):
+            keys[name] = val
+    return keys
+
 def save_config(cfg: dict):
     CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
     # Local kopyada da tut (backend icin)
