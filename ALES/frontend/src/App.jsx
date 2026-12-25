@@ -176,6 +176,8 @@ function SettingsModal({ accessCode, onClose }) {
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [currentModel, setCurrentModel] = useState('Otomatik')
+  const [testResults, setTestResults] = useState([])
+  const [testing, setTesting] = useState(false)
 
   useEffect(() => {
     if (theme === 'dark') document.documentElement.classList.add('theme-dark')
@@ -214,6 +216,28 @@ function SettingsModal({ accessCode, onClose }) {
       }
     } catch {}
     finally { setLoading(false) }
+  }
+
+  const runConnectionTest = async () => {
+    setTesting(true)
+    setTestResults([])
+    try {
+      const res = await authFetch(`${API_URL}/api/models/test-connection`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }
+      })
+      const data = await res.json()
+      setTestResults((data && data.results) || [])
+      if (!res.ok) {
+        setToast({ message: data.error || 'Bağlantı testi başarısız.', type: 'error' })
+      } else {
+        const okCount = (data.results || []).filter(r => r.ok).length
+        setToast({ message: `${okCount}/${data.results.length} sağlayıcı yanıt verdi.`, type: 'success' })
+      }
+    } catch {
+      setTestResults([{ provider: '-', model: '-', ok: false, status: null, error: 'Sunucuya bağlanılamadı.' }])
+      setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' })
+    }
+    finally { setTesting(false) }
   }
 
   const handleSave = async (e) => {
@@ -281,6 +305,35 @@ function SettingsModal({ accessCode, onClose }) {
             <div className="sd-settings-item-lead">Model</div>
             <div className="sd-settings-item-value">{currentModel}</div>
           </div>
+        </div>
+
+        {/* Connection test section */}
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Bağlantı Testi</div>
+          <button className="sd-btn sd-btn-primary" onClick={runConnectionTest}
+            disabled={testing} style={{ marginTop: 8, padding: '10px 20px', width: '100%' }}>
+            {testing ? 'Test ediliyor…' : 'Bağlantı testi'}
+          </button>
+          {testResults.map((r, i) => (
+            <div key={i} className="sd-settings-item" style={{ marginTop: 8, padding: 10, borderRadius: 8,
+              background: r.ok ? 'var(--surface)' : 'var(--surface-elevated)',
+              borderLeft: r.ok ? '3px solid var(--accent)' : '3px solid var(--red)' }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 2 }}>
+                {r.provider} — {r.model}
+              </div>
+              <div style={{ fontSize: 12, color: r.ok ? 'var(--accent)' : 'var(--red)' }}>
+                {r.ok ? '✓ OK' : `✗ ${r.status ? r.status + ' ' : ''}${r.error || 'hata'}`}
+              </div>
+            </div>
+          ))}
+          {testResults.length === 0 && !testing && (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+              Herhangi bir API anahtarı tanımlanmamış. Ayarlar'dan en az birini ekleyin.
+            </div>
+          )}
+        </div>
+
+        <div className="sd-settings-section">
           <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setShowAdvanced(!showAdvanced)}>
             <div className="sd-settings-item-lead">Gelişmiş</div>
             <div className="sd-settings-item-value">{showAdvanced ? 'Gizle' : 'API anahtarları'}</div>

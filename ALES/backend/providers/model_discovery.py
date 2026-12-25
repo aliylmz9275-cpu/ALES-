@@ -276,11 +276,14 @@ class ModelDiscovery:
         config = self.registry.get_config(provider)
         if not config:
             return False
+        # openai 1.39.0 forwards `proxies` to httpx.AsyncClient which httpx 0.29.0
+        # does not accept, so pass a pre-built client (see providers/router.py).
+        http_client = httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=True)
         try:
             client = AsyncOpenAI(
                 api_key=api_key,
                 base_url=config.base_url,
-                timeout=10.0,
+                http_client=http_client,
                 max_retries=0,
             )
             await client.chat.completions.create(
@@ -294,6 +297,8 @@ class ModelDiscovery:
             if "404" in err or "decommissioned" in err or "not found" in err:
                 self.mark_broken(provider, model_name)
             return False
+        finally:
+            await http_client.aclose()
 
     def mark_broken(self, provider: ProviderName, model_name: str) -> None:
         """Called when a model returns 404/decommissioned — drop it."""

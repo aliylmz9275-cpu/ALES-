@@ -15,7 +15,19 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections import deque
 from enum import Enum
+
+import httpx
 from openai import AsyncOpenAI
+
+
+def _make_http_client(timeout: float) -> httpx.AsyncClient:
+    """Build an httpx client that openai accepts.
+
+    openai 1.39.0 forwards ``proxies`` to httpx.AsyncClient, but httpx 0.29.0
+    only accepts ``proxy`` (singular), so letting openai create its own client
+    raises TypeError. Passing a pre-built client bypasses that code path.
+    """
+    return httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=True)
 
 from .registry import (
     ProviderRegistry,
@@ -168,12 +180,14 @@ class ProviderClient:
         self._on_dead = on_dead
         self._model_dead = False
 
-        # Create AsyncOpenAI client
+        # Create AsyncOpenAI client (pass a pre-built httpx client because
+        # openai 1.39.0 passes `proxies` to httpx 0.29.0 which only accepts
+        # `proxy`; see _make_http_client).
         self.client = AsyncOpenAI(
             api_key=api_key,
             base_url=config.base_url,
             default_headers=config.extra_headers,
-            timeout=config.timeout_seconds,
+            http_client=_make_http_client(config.timeout_seconds),
             max_retries=0,  # We handle retries ourselves
         )
 
@@ -305,12 +319,14 @@ class LLMRouter:
             description=f"Discovered model {model_name}",
         )
 
-    def _create_clients_for_keys(self, keys: dict[str, str]) -> list[ProviderClient]:
+    async def _create_clients_for_keys(self, keys: dict[str, str]) -> list[ProviderClient]:
         """Create provider clients from API keys.
 
-        Uses the model discovery cache to pick the best available model
-        for each provider instead of the hardcoded default. Falls back to
-        the registry default when discovery has no data yet.
+        Uses the model discovery cache to pick a verified-working model
+        (tested with a tiny request before adoption) for each provider
+        instead of the first untested discovered model, which may be a
+        404/decommissioned model that can never answer. Falls back to the
+        registry default when discovery has no usable data yet.
         """
         clients = []
         for key_name, api_key in keys.items():
@@ -341,12 +357,12 @@ class LLMRouter:
             if not config:
                 continue
 
-            # Pick model: discovery first, then registry default
+            # Pick a model that is verified to actually answer.
             model = config.default_model
             if self.discovery is not None:
-                discovered = self.discovery.get_current_model(provider_name)
+                discovered = await self.discovery.get_best_model(provider_name, api_key)
                 if discovered:
-                    model = discovered
+                    model = discovered.name
 
             capability = self._capability_for(provider_name, model)
             if not capability:
@@ -392,11 +408,11 @@ class LLMRouter:
 
     async def initialize_global(self, keys: dict[str, str]) -> None:
         """Initialize global client pool."""
-        self._clients["global"] = self._create_clients_for_keys(keys)
+        self._clients["global"] = await self._create_clients_for_keys(keys)
 
     async def initialize_session(self, session_id: str, keys: dict[str, str]) -> None:
         """Initialize session-specific client pool."""
-        self._session_clients[session_id] = self._create_clients_for_keys(keys)
+        self._session_clients[session_id] = await self._create_clients_for_keys(keys)
 
     async def cleanup_session(self, session_id: str) -> None:
         """Clean up session clients."""
@@ -479,6 +495,82 @@ class LLMRouter:
         for pool_name, clients in self._session_clients.items():
             stats[f"session:{pool_name}"] = [c.get_stats() for c in clients]
         return stats
+
+
+# ─── CONNECTION TEST HELPER ────────────────────────────────────────────
+# Used by the "Bağlantı testi" settings button: calls every configured
+# provider with a tiny request (30s timeout each) and reports provider,
+# model, OK or HTTP status + error. API keys are NEVER returned or logged.
+
+
+async def _test_one(
+    provider: ProviderName,
+    config: ProviderConfig,
+    api_key: str,
+    model: str,
+    timeout: float = 30.0,
+) -> dict[str, Any]:
+    """Send a tiny chat request to one provider. Never exposes the key."""
+    result: dict[str, Any] = {
+        "provider": provider.value,
+        "model": model,
+        "ok": False,
+        "status": None,
+        "error": None,
+    }
+    try:
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=config.base_url,
+            default_headers=config.extra_headers,
+            http_client=_make_http_client(timeout),
+            max_retries=0,
+        )
+        await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "sa"}],
+            max_tokens=3,
+        )
+        result["ok"] = True
+        result["status"] = 200
+    except Exception as e:
+        result["status"] = getattr(e, "status_code", None) or getattr(e, "status", None)
+        result["error"] = str(e)[:500]
+    return result
+
+
+async def test_all_connections(
+    keys: dict[str, str], registry: ProviderRegistry | None = None
+) -> list[dict[str, Any]]:
+    """Test every configured provider with a tiny request (30s each, concurrent).
+
+    Returns a list of {provider, model, ok, status, error}. Keys are never
+    included in the result.
+    """
+    registry = registry or get_registry()
+    tasks = []
+    for key_name, api_key in keys.items():
+        if not api_key or not api_key.strip():
+            continue
+        provider_name = None
+        provider_config = None
+        for legacy_key, prov in registry._configs.items():
+            if legacy_key.value + "_key" == key_name:
+                provider_name = legacy_key
+                provider_config = prov
+                break
+        if provider_name is None or provider_config is None:
+            continue
+        config = registry.get_config(provider_name)
+        if not config:
+            continue
+        model = config.default_model
+        tasks.append(
+            _test_one(provider_name, config, api_key.strip(), model)
+        )
+    if not tasks:
+        return []
+    return await asyncio.gather(*tasks)
 
 
 # ─── GLOBAL ROUTER INSTANCE ───

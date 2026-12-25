@@ -77,7 +77,7 @@ from cost_tracker import (
 )
 from hooks import create_hook_context, hooks
 from providers import get_router, initialize_router
-from providers.router import LLMRouter, RouterConfig, get_registry
+from providers.router import LLMRouter, RouterConfig, get_registry, test_all_connections
 from providers.model_discovery import get_model_discovery
 from providers.tokens import ContextManager, LoopGuard, TokenCounter
 from security.auth import (
@@ -1225,6 +1225,20 @@ async def api_models_refresh(
     discovery = get_model_discovery()
     await discovery.refresh_all()
     return {"success": True, "message": "Model listesi yenilendi."}
+
+
+@app.post("/api/models/test-connection")
+async def api_models_test_connection(
+    context: Annotated[UserContext, Depends(get_current_user_context)],
+):
+    """Test every configured provider with a tiny request (30s each).
+
+    Returns provider, model, OK or HTTP status + error. API keys are never
+    included in the response.
+    """
+    keys = get_effective_keys(context.session_id)
+    results = await test_all_connections(keys)
+    return {"success": True, "results": results}
 
 
 # ─── PROFILE ENDPOINTS (Protected) ───────────────────────────────
