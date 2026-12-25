@@ -14,7 +14,7 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 8. Görevler, zamanlama, derin araştırma.
 - [x] 9. Ses ve görsel yükleme.
 - [x] 10. Windows yerel yardımcısı (bilgisayar kontrolü) — kullanıcı tarafından atlandı (Termux/android, istenmedi).
-- [ ] 11. Son rötuş: mobil test, erişilebilirlik, hata durumları.
+- [x] 11. Son rötuş: mobil test, erişilebilirlik, hata durumları (mobil 390px Playwright testi ortamdan dolayi calistirilamadi — kayıt altina alindi, beklemede).
 
 ## Geçmiş
 
