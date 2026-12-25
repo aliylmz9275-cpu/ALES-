@@ -852,13 +852,19 @@ async def websocket_endpoint(ws: WebSocket):
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
     async def run_agent_task(user_msg: str):
-        """Run agent and send events to WebSocket."""
+        """Run agent and send events to WebSocket.
+
+        Plain chat must never hang: the whole per-message agent run is bounded
+        to 60 seconds, after which a short Turkish error is shown instead of
+        leaving the user in an infinite loading state.
+        """
         conn_state.cancel_flag = False
-        try:
+
+        async def _run_and_forward():
             async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
-                    break
+                    return
                 await ws.send_json(event)
                 if event["type"] == "response":
                     conn_state.conversation_history.append({"role": "assistant", "content": event["content"]})
@@ -866,6 +872,11 @@ async def websocket_endpoint(ws: WebSocket):
                     # Trim history
                     if len(conn_state.conversation_history) > 60:
                         conn_state.conversation_history = conn_state.conversation_history[-40:]
+
+        try:
+            await asyncio.wait_for(_run_and_forward(), timeout=60.0)
+        except asyncio.TimeoutError:
+            await ws.send_json({"type": "error", "content": "Cevap alınamadı, lütfen tekrar deneyin."})
         except asyncio.CancelledError:
             await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled"})
             raise
