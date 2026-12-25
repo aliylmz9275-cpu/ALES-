@@ -175,6 +175,7 @@ function SettingsModal({ accessCode, onClose }) {
   ])
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [currentModel, setCurrentModel] = useState('Otomatik')
 
   useEffect(() => {
     if (theme === 'dark') document.documentElement.classList.add('theme-dark')
@@ -198,6 +199,18 @@ function SettingsModal({ accessCode, onClose }) {
         })
         setKeys(next)
         setToast({ message: 'API anahtarları yüklendi.', type: 'success' })
+      }
+    } catch {}
+    // Load current model in use
+    try {
+      const mres = await authFetch(`${API_URL}/api/models/current`, {
+        method: 'GET', headers: { 'Content-Type': 'application/json' }
+      })
+      const mdata = await mres.json()
+      if (mres.ok && mdata.success && mdata.current) {
+        // Show the first provider's current model, or 'Otomatik'
+        const first = Object.values(mdata.current)[0]
+        setCurrentModel(first || 'Otomatik')
       }
     } catch {}
     finally { setLoading(false) }
@@ -266,7 +279,7 @@ function SettingsModal({ accessCode, onClose }) {
           </div>
           <div className="sd-settings-item" style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Model</div>
-            <div className="sd-settings-item-value">Otomatik seç</div>
+            <div className="sd-settings-item-value">{currentModel}</div>
           </div>
           <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setShowAdvanced(!showAdvanced)}>
             <div className="sd-settings-item-lead">Gelişmiş</div>

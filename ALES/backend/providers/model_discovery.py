@@ -1,0 +1,369 @@
+"""
+providers/model_discovery.py — Automatic model discovery
+
+Fetches each provider's /models list at startup and every 6 hours,
+caches it, filters to chat-capable text models (preferring free ones
+where that can be known, e.g. OpenRouter ":free"), tests each with a
+tiny request before adoption, and drops models that return 404 or
+"decommissioned".
+
+A short fallback list (one config file: fallback_models.json in AppData,
+or config.json['fallback_models']) is used when /models is unreachable.
+
+GUVENLIK: API anahtarlari asla loglanmaz/yazdirilmaz. Sadece model adlari
+ve var/yok durumu rapor edilir.
+"""
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+from openai import AsyncOpenAI
+
+from .registry import ProviderName, ProviderConfig, get_registry
+from config_manager import DEFAULT_FALLBACK_MODELS as _CFG_FALLBACK_MODELS
+
+
+@dataclass
+class DiscoveredModel:
+    """A model discovered from a provider's /models endpoint."""
+
+    name: str
+    provider: ProviderName
+    context_window: int = 4096
+    is_free: bool = False
+    supports_chat: bool = True
+    supports_tools: bool = True
+    is_working: bool = True
+    last_tested: float | None = None
+    source: str = "discovered"  # "discovered" | "fallback"
+
+    def is_broken(self) -> bool:
+        return not self.is_working
+
+
+# ─── SHORT FALLBACK LIST ──────────────────────────────────────────────
+# Used when /models is unreachable for all providers. Kept in one place
+# (config.json['fallback_models'] via config_manager). These are
+# known-working free chat models as of the last verification.
+_FALLBACK_MODELS = _CFG_FALLBACK_MODELS
+
+# Non-chat model keywords — excluded from discovery results.
+_NON_CHAT_KEYWORDS = (
+    "embed", "audio", "image", "safety", "moderation", "whisper",
+    "tts", "dall-e", "text-embedding", "babbage", "ada", "classification",
+)
+
+
+def _is_chat_model(name: str) -> bool:
+    """Exclude embedding / audio / image / safety / moderation models."""
+    lower = name.lower()
+    return not any(k in lower for k in _NON_CHAT_KEYWORDS)
+
+
+def _is_free(provider: ProviderName, item: dict[str, Any]) -> bool:
+    """Decide whether a model is free, where that can be known.
+
+    OpenRouter: ":free" suffix or zero pricing.
+    Other free-tier providers in this registry: assume free.
+    Paid providers (OpenAI): assume not free unless pricing says otherwise.
+    """
+    name = item.get("id", "")
+    if ":free" in name.lower():
+        return True
+    pricing = item.get("pricing") or {}
+    if isinstance(pricing, dict):
+        try:
+            if float(pricing.get("prompt", 1)) == 0 and float(pricing.get("completion", 1)) == 0:
+                return True
+        except (ValueError, TypeError):
+            pass
+    if provider in (ProviderName.GROQ, ProviderName.CEREBRAS,
+                    ProviderName.SAMBANOVA, ProviderName.NVIDIA,
+                    ProviderName.GEMINI):
+        return True
+    return False
+
+
+def _context_window(item: dict[str, Any], provider: ProviderName | None = None) -> int:
+    ctx = item.get("context_length")
+    if isinstance(ctx, (int, float)):
+        return int(ctx)
+    limits = item.get("inputTokenLimit")
+    if isinstance(limits, (int, float)):
+        return int(limits)
+    return 4096
+
+
+class ModelDiscovery:
+    """Discovers, caches, tests, and selects models from /models endpoints."""
+
+    def __init__(
+        self,
+        registry=None,
+        fallback_path: str | Path = "fallback_models.json",
+        refresh_interval: float = 6 * 3600,
+    ):
+        self.registry = registry or get_registry()
+        self.fallback_path = Path(fallback_path)
+        self._refresh_interval = refresh_interval
+
+        # Cache: provider -> [DiscoveredModel] (sorted by preference)
+        self._models: dict[ProviderName, list[DiscoveredModel]] = {}
+        # Models dropped via 404/decommissioned — never retried until refresh
+        self._broken: set[tuple[str, str]] = set()  # (provider.value, model_name)
+        # Models confirmed working via tiny test request
+        self._tested: set[tuple[str, str]] = set()
+
+        self._lock = asyncio.Lock()
+        self._http_client: httpx.AsyncClient | None = None
+        self._task: asyncio.Task | None = None
+        self._running = False
+
+    # ── lifecycle ────────────────────────────────────────────────────
+
+    async def start(self):
+        """Run initial discovery, then refresh every refresh_interval seconds."""
+        await self._ensure_client()
+        await self.refresh_all()
+        self._running = True
+        self._task = asyncio.create_task(self._refresh_loop())
+
+    async def stop(self):
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        if self._http_client:
+            await self._http_client.aclose()
+            self._http_client = None
+
+    async def _refresh_loop(self):
+        while self._running:
+            try:
+                await asyncio.sleep(self._refresh_interval)
+                if self._running:
+                    await self.refresh_all()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                # Never crash the app because model discovery hiccuped.
+                print(f"[MODEL DISCOVERY] background refresh error: {e}")
+
+    async def _ensure_client(self):
+        if self._http_client is None:
+            self._http_client = httpx.AsyncClient(timeout=15.0)
+
+    # ── discovery ────────────────────────────────────────────────────
+
+    async def refresh_all(self) -> dict[str, list[dict[str, Any]]]:
+        """Fetch /models from every provider and rebuild the cache.
+
+        Returns a JSON-serializable dict {provider: [model summaries]}.
+        """
+        await self._ensure_client()
+        results: dict[ProviderName, list[DiscoveredModel]] = {}
+        for provider in self.registry.list_providers():
+            config = self.registry.get_config(provider)
+            if not config:
+                continue
+            try:
+                models = await self._fetch_provider_models(provider, config)
+            except Exception:
+                models = []
+            if models:
+                results[provider] = models
+            else:
+                # Unreachable — use fallback or keep last-known cache
+                fallback = self._fallback_models(provider)
+                if fallback:
+                    results[provider] = fallback
+                elif provider in self._models:
+                    results[provider] = self._models[provider]  # stale cache
+
+        async with self._lock:
+            self._models = results
+        return self._to_dict(results)
+
+    async def _fetch_provider_models(
+        self, provider: ProviderName, config: ProviderConfig
+    ) -> list[DiscoveredModel]:
+        url = self._models_url(provider, config)
+        resp = await self._http_client.get(url)
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        return self._parse(provider, data)
+
+    def _models_url(self, provider: ProviderName, config: ProviderConfig) -> str:
+        base = config.base_url.rstrip("/")
+        if provider == ProviderName.OPENROUTER:
+            return "https://openrouter.ai/api/v1/models"
+        return f"{base}/models"
+
+    def _parse(self, provider: ProviderName, data: Any) -> list[DiscoveredModel]:
+        raw = data.get("data") if isinstance(data, dict) else None
+        if raw is None:
+            # Google-style Gemini payload uses a top-level "models" key
+            raw = data.get("models") if isinstance(data, dict) else None
+        if raw is None:
+            raw = data if isinstance(data, list) else []
+        models: list[DiscoveredModel] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("id") or item.get("name", "")
+            if isinstance(name, str):
+                name = name.replace("models/", "")
+            if not name or not _is_chat_model(name):
+                continue
+            models.append(
+                DiscoveredModel(
+                    name=name,
+                    provider=provider,
+                    context_window=_context_window(item),
+                    is_free=_is_free(provider, item),
+                    source="discovered",
+                )
+            )
+        # Sort: free first, then larger context window, then name (stable)
+        models.sort(key=lambda m: (not m.is_free, -m.context_window, m.name))
+        return models
+
+    # ── selection / testing / invalidation ───────────────────────────
+
+    async def get_best_model(
+        self, provider: ProviderName, api_key: str | None = None
+    ) -> DiscoveredModel | None:
+        """Return the best available model for a provider.
+
+        Prefers already-tested working models; otherwise tests the top
+        candidate with a tiny request before returning it. Returns None
+        if no candidate exists.
+        """
+        async with self._lock:
+            candidates = [
+                m for m in self._models.get(provider, [])
+                if (provider.value, m.name) not in self._broken
+            ]
+
+        if not candidates:
+            return None
+
+        # Already tested & working first
+        for m in candidates:
+            if (provider.value, m.name) in self._tested:
+                return m
+
+        # Test remaining candidates in preference order
+        for m in candidates:
+            if api_key and await self._test_model(provider, m.name, api_key):
+                async with self._lock:
+                    self._tested.add((provider.value, m.name))
+                return m
+
+        # Fall back to top candidate untouched — caller will discover it's broken
+        return candidates[0]
+
+    async def _test_model(self, provider: ProviderName, model_name: str, api_key: str) -> bool:
+        """Send a tiny chat request to verify the model actually works."""
+        config = self.registry.get_config(provider)
+        if not config:
+            return False
+        try:
+            client = AsyncOpenAI(
+                api_key=api_key,
+                base_url=config.base_url,
+                timeout=10.0,
+                max_retries=0,
+            )
+            await client.chat.completions.create(
+                model=model_name,
+                messages=[{"role": "user", "content": "hi"}],
+                max_tokens=3,
+            )
+            return True
+        except Exception as e:
+            err = str(e).lower()
+            if "404" in err or "decommissioned" in err or "not found" in err:
+                self.mark_broken(provider, model_name)
+            return False
+
+    def mark_broken(self, provider: ProviderName, model_name: str) -> None:
+        """Called when a model returns 404/decommissioned — drop it."""
+        self._broken.add((provider.value, model_name))
+        self._tested.discard((provider.value, model_name))
+        # Also mark any cached DiscoveredModel as not working
+        for m in self._models.get(provider, []):
+            if m.name == model_name:
+                m.is_working = False
+
+    def is_broken(self, provider: ProviderName, model_name: str) -> bool:
+        return (provider.value, model_name) in self._broken
+
+    def get_current_model(self, provider: ProviderName) -> str | None:
+        """Name of the model currently preferred for a provider."""
+        async_models = self._models.get(provider, [])
+        for m in async_models:
+            if (provider.value, m.name) not in self._broken:
+                return m.name
+        return None
+
+    def get_all_models(self) -> list[DiscoveredModel]:
+        """All discovered models (for UI display)."""
+        result: list[DiscoveredModel] = []
+        for provider, models in self._models.items():
+            for m in models:
+                result.append(m)
+        return result
+
+    # ── fallback ─────────────────────────────────────────────────────
+
+    def _fallback_models(self, provider: ProviderName) -> list[DiscoveredModel] | None:
+        names = _FALLBACK_MODELS.get(provider.value, [])
+        if not names:
+            return None
+        return [
+            DiscoveredModel(name=n, provider=provider, source="fallback")
+            for n in names
+        ]
+
+    # ── serialization ────────────────────────────────────────────────
+
+    def _to_dict(
+        self, results: dict[ProviderName, list[DiscoveredModel]]
+    ) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for provider, models in results.items():
+            out[provider.value] = [
+                {
+                    "name": m.name,
+                    "provider": m.provider.value,
+                    "context_window": m.context_window,
+                    "is_free": m.is_free,
+                    "supports_chat": m.supports_chat,
+                    "supports_tools": m.supports_tools,
+                    "is_working": m.is_working,
+                    "source": m.source,
+                }
+                for m in models
+            ]
+        return out
+
+
+# ─── SINGLETON ────────────────────────────────────────────────────────
+
+_discovery_instance: ModelDiscovery | None = None
+
+
+def get_model_discovery() -> ModelDiscovery:
+    global _discovery_instance
+    if _discovery_instance is None:
+        _discovery_instance = ModelDiscovery()
+    return _discovery_instance

@@ -25,6 +25,7 @@ from .registry import (
     get_registry,
     DEFAULT_MODELS,
 )
+from .model_discovery import ModelDiscovery, DiscoveredModel
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,7 @@ class ProviderClient:
         api_key: str,
         rate_limiter: RateLimiter,
         circuit_breaker: CircuitBreaker,
+        on_dead=None,
     ):
         self.provider = provider
         self.config = config
@@ -163,6 +165,8 @@ class ProviderClient:
         self.api_key = api_key
         self.rate_limiter = rate_limiter
         self.circuit_breaker = circuit_breaker
+        self._on_dead = on_dead
+        self._model_dead = False
 
         # Create AsyncOpenAI client
         self.client = AsyncOpenAI(
@@ -180,7 +184,10 @@ class ProviderClient:
 
     @property
     def is_healthy(self) -> bool:
-        return self.circuit_breaker.state != CircuitState.OPEN
+        return (
+            self.circuit_breaker.state != CircuitState.OPEN
+            and not self._model_dead
+        )
 
     async def chat_completions_create(self, **kwargs) -> Any:
         """Create chat completion with rate limiting and circuit breaker."""
@@ -219,12 +226,23 @@ class ProviderClient:
                 last_error = e
                 self.circuit_breaker.record_failure()
                 self._errors.append({"time": time.time(), "error": str(e)})
+                err_msg = str(e)
                 # 401 Unauthorized means the API key is invalid — retrying won't help.
                 # Mark the circuit OPEN immediately so the router skips this provider.
-                err_msg = str(e)
                 if "401" in err_msg or "unauthorized" in err_msg.lower():
                     self.circuit_breaker._state = CircuitState.OPEN
                     self.circuit_breaker._last_failure_time = time.time()
+                    break
+                # 404 / decommissioned / not found: this model is gone. Drop it
+                # without asking, open the circuit, and notify the router so it
+                # can switch to the next model/provider.
+                if ("404" in err_msg or "decommissioned" in err_msg.lower()
+                        or "not found" in err_msg.lower()):
+                    self._model_dead = True
+                    self.circuit_breaker._state = CircuitState.OPEN
+                    self.circuit_breaker._last_failure_time = time.time()
+                    if self._on_dead:
+                        self._on_dead(self.provider, self.model)
                     break
 
                 if attempt < self.config.max_retries - 1:
@@ -263,14 +281,37 @@ class LLMRouter:
 
     config: RouterConfig
     registry: ProviderRegistry
+    discovery: ModelDiscovery | None = None
     _clients: dict[ProviderName, list[ProviderClient]] = field(default_factory=dict, init=False)
     _session_clients: dict[str, list[ProviderClient]] = field(default_factory=dict, init=False)
 
     def __post_init__(self):
         self._lock = asyncio.Lock()
 
+    def _capability_for(self, provider: ProviderName, model_name: str) -> ModelCapability | None:
+        """Look up a model's capability, building a minimal one if unknown."""
+        capability = self.registry.get_model(provider, model_name)
+        if capability:
+            return capability
+        # Discovered model not in the static registry — use safe defaults
+        return ModelCapability(
+            name=model_name,
+            context_window=4096,
+            max_output_tokens=4096,
+            supports_streaming=True,
+            supports_tools=True,
+            rpm_limit=60,
+            tpm_limit=100000,
+            description=f"Discovered model {model_name}",
+        )
+
     def _create_clients_for_keys(self, keys: dict[str, str]) -> list[ProviderClient]:
-        """Create provider clients from API keys."""
+        """Create provider clients from API keys.
+
+        Uses the model discovery cache to pick the best available model
+        for each provider instead of the hardcoded default. Falls back to
+        the registry default when discovery has no data yet.
+        """
         clients = []
         for key_name, api_key in keys.items():
             if not api_key:
@@ -300,9 +341,14 @@ class LLMRouter:
             if not config:
                 continue
 
+            # Pick model: discovery first, then registry default
             model = config.default_model
-            capability = config.models.get(model)
+            if self.discovery is not None:
+                discovered = self.discovery.get_current_model(provider_name)
+                if discovered:
+                    model = discovered
 
+            capability = self._capability_for(provider_name, model)
             if not capability:
                 continue
 
@@ -323,10 +369,15 @@ class LLMRouter:
                 api_key=api_key,
                 rate_limiter=rate_limiter,
                 circuit_breaker=circuit_breaker,
+                on_dead=self._on_model_dead,
             )
             clients.append(client)
 
         return clients
+
+    def _on_model_dead(self, provider: ProviderName, model_name: str) -> None:
+        """Callback fired by a ProviderClient when its model returns 404/decommissioned."""
+        self.invalidate_model(provider, model_name)
 
     async def get_clients(self, session_id: str | None = None) -> list[ProviderClient]:
         """Get ordered list of healthy clients for session."""
@@ -394,20 +445,31 @@ class LLMRouter:
         """Get the next available healthy provider client.
 
         Returns (provider_name, client, model) or (None, None, None) if none available.
+        Skips clients whose model has been dropped (404/decommissioned).
         """
         # Check session clients first (they have priority)
         for pool_clients in self._session_clients.values():
             for c in pool_clients:
-                if c.is_healthy:
+                if c.is_healthy and not self._is_model_broken(c.provider, c.model):
                     return c.provider.value, c, c.model
 
         # Fall back to global clients
         for pool_clients in self._clients.values():
             for c in pool_clients:
-                if c.is_healthy:
+                if c.is_healthy and not self._is_model_broken(c.provider, c.model):
                     return c.provider.value, c, c.model
 
         return None, None, None
+
+    def _is_model_broken(self, provider: ProviderName, model: str) -> bool:
+        if self.discovery is None:
+            return False
+        return self.discovery.is_broken(provider, model)
+
+    def invalidate_model(self, provider: ProviderName, model_name: str) -> None:
+        """Mark a model as dropped (404/decommissioned) — router skips it."""
+        if self.discovery is not None:
+            self.discovery.mark_broken(provider, model_name)
 
     def get_all_stats(self) -> dict:
         """Get stats for all clients."""
@@ -434,12 +496,17 @@ def get_router(config: RouterConfig | None = None) -> LLMRouter:
     return _router_instance
 
 
-def initialize_router(keys: dict[str, str] | None = None, config: RouterConfig | None = None) -> LLMRouter:
+def initialize_router(
+    keys: dict[str, str] | None = None,
+    config: RouterConfig | None = None,
+    discovery: ModelDiscovery | None = None,
+) -> LLMRouter:
     """Initialize the global router instance with API keys."""
     global _router_instance
     router = LLMRouter(
         config=config or RouterConfig(),
         registry=get_registry(),
+        discovery=discovery,
     )
     if keys:
         # Initialize global client pool
