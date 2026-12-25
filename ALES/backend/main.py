@@ -90,6 +90,7 @@ from config_manager import (
     load_notifications,
     append_notification,
     save_notifications,
+    APPDATA,
 )
 from cost_tracker import (
     get_all_sessions_cost,
@@ -1378,6 +1379,29 @@ async def api_notifications_delete(notification_id: str, context: Annotated[User
     return {"success": True}
 
 
+@app.post("/api/upload-image")
+async def api_upload_image(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kullanici gorselini kaydeder ve sohbete eklemek icin URL dondurur."""
+    try:
+        form = await request.form()
+    except Exception:
+        return JSONResponse({"success": False, "error": "form verisi gerekli"}, status_code=400)
+    file = form.get("image")
+    if file is None:
+        return JSONResponse({"success": False, "error": "image alani gerekli"}, status_code=400)
+    content_type = (file.content_type or "").lower()
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+    if content_type not in allowed:
+        return JSONResponse({"success": False, "error": "sadece jpg/png/webp/gif"}, status_code=400)
+    data = await file.read()
+    if len(data) > 2 * 1024 * 1024:
+        return JSONResponse({"success": False, "error": "maksimum 2 MB"}, status_code=400)
+    name = f"{int(time.time() * 1000)}-{os.urandom(4).hex()}{allowed[content_type]}"
+    path = _UPLOAD_DIR / name
+    path.write_bytes(data)
+    return {"success": True, "url": f"/uploads/{name}", "size": len(data)}
+
+
 # Zaman dongusu: her 30 saniyede bir HH:MM uyusturan zamanlamalari check eder,
 # due olanlara bildirim ekler. Baslik aralikli calisir; websocket`te
 # aktif oturuma Bildirim olusturma olagini yok (load_notifications dosya bazlidir,
@@ -1773,9 +1797,15 @@ if _DIST_DIR is not None:
     if _assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
-    @app.get("/")
-    async def serve_spa_root():
-        return FileResponse(str(_DIST_DIR / "index.html"))
+@app.get("/")
+async def serve_spa_root():
+    return FileResponse(str(_DIST_DIR / "index.html"))
+
+
+# Kullanici gorsel yuklemeleri (asama 6): /uploads/<dosya> olarak sunulur.
+_UPLOAD_DIR = APPDATA / "uploads"
+_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(_UPLOAD_DIR)), name="uploads")
 
 
 # ─── STARTUP ─────────────────────────────────────────────────────

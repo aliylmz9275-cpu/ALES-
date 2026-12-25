@@ -12,8 +12,8 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 6. Projeler ve yapılacaklar. (2026-12-25 tamamlandı)
 - [x] 7. Model yönlendirici.
 - [x] 8. Görevler, zamanlama, derin araştırma.
-- [ ] 9. Ses ve görsel yükleme.
-- [ ] 10. Windows yerel yardımcısı (bilgisayar kontrolü).
+- [x] 9. Ses ve görsel yükleme.
+- [x] 10. Windows yerel yardımcısı (bilgisayar kontrolü) — kullanıcı tarafından atlandı (Termux/android, istenmedi).
 - [ ] 11. Son rötuş: mobil test, erişilebilirlik, hata durumları.
 
 ## Geçmiş
@@ -107,4 +107,15 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - Ne test edildi: `tests/test_schedules_notifications.py` (yeni dosya): 2 test — schedules/todos CRUD + auth + 404 + geçersiz saat reddi, ve zamanlayıcı tetikleme (2 dakika sonrası bildirim düşer) — her ikisi geçti; regression `test_memory` 10, `test_projects_todos` 11 — aynı önceden bilinen hatalar dışında geçti; `npm run build` başarılı.
 - Kalan hatalar (önceden bilinen, bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation.
 - Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
-- Sıradaki: 6. Ses ve görsel yükleme (kullanıcı aşama 6).
+- Sıradaki: 11. Son rötuş (kullanıcı aşama 7).
+
+**2026-12-25 — Kullanıcı aşama 6 / TASARIM 9 (Ses ve görsel yükleme) tamamlandı**
+
+- Ne yapıldı:
+  - `ALES/backend/main.py`: POST `/api/upload-image` (auth zorunlu; sadece jpg/png/webp/gif, en fazla 2 MB; `APPDATA/uploads`’e kaydedilir, URL dondurur). `GET /uploads/<dosya>` statik olarak sunulur.
+  - `ALES/backend/security/middleware.py`: `AuthMiddleware` exempt_patterns’e `^/uploads/` eklendi (`/assets`, `/static` ile aynı kural); POST upload endpoints’i zaten `Depends` ile koru.
+  - `ALES/frontend/src/App.jsx`: Sohbet konusuna “Resim ekle” (dosya sec, on izleme, kaldir) ve mikrofon butonu (Web Speech API, tr-TR konusmadan yazma; desteklemezse hata tosti). Secilen gorsel once `/api/upload-image`’e yuklenir, URL mesaja eklenir (`[Ekli gorsel: url]`); kullanici balonunda gorsel gosterilir (istenirse yazi ile birlikte).
+  - `ALES/frontend/src/icons.jsx`: `mic` ikonu eklendi. `index.css`: `.sd-msg-image` (kullanici balonundaki gorsel stili).
+- Ne test edildi: `tests/test_uploads.py` (yeni dosya): auth zorunlulugu (401), gecersiz tur (400), buyuk dosya (400), gecerli png/webp/jpg (200) + statik sunum ayni bayti dondurur — gecti; `npm run build` basarili.
+- Kalan hatalar (önceden bilinen): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation.
+- Ne test EDILEMEDI: Playwright 390px mobil testi (chromium yok); tarayici konusmadan-yazma (Web Speech API) — tarayici ortami yok, kod sadece desteklendiginde calisir.

@@ -983,6 +983,8 @@ export default function App() {
   const [showTodos, setShowTodos] = useState(false)
   const [showSchedules, setShowSchedules] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
+  const [attachedImage, setAttachedImage] = useState(null)
+  const [attachedPreview, setAttachedPreview] = useState(null)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -1173,11 +1175,64 @@ export default function App() {
     }
   }, [authUser, connectWS])
 
-  const sendMessage = (overrideText) => {
+  const attachImage = (e) => {
+    const file = e.target.files && e.target.files[0]
+    if (!file) return
+    if (!file.type || !file.type.startsWith('image/')) {
+      setToast({ message: 'Sadece gorsel dosyasi secin.', type: 'error' }); return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setToast({ message: 'Gorsel en fazla 2 MB olabilir.', type: 'error' }); return
+    }
+    setAttachedImage(file)
+    setAttachedPreview(URL.createObjectURL(file))
+    e.target.value = ''
+  }
+
+  const removeAttachment = () => {
+    setAttachedImage(null)
+    if (attachedPreview) URL.revokeObjectURL(attachedPreview)
+    setAttachedPreview(null)
+  }
+
+  const startVoice = () => {
+    const Ctor = typeof window !== 'undefined' && (window.webkitSpeechRecognition || window.SpeechRecognition)
+    if (!Ctor) {
+      setToast({ message: 'Bu tarayici sesli girisi (konusmadan yazma) desteklemiyor.', type: 'error' }); return
+    }
+    const rec = new Ctor()
+    rec.lang = 'tr-TR'
+    rec.interimResults = false
+    rec.onresult = (e) => {
+      const t = e.results[0][0].transcript
+      setInput(t || input)
+    }
+    rec.onerror = () => { setToast({ message: 'Ses anlasimadi, tekrar deneyin.', type: 'error' }) }
+    rec.start()
+  }
+
+  const sendMessage = async (overrideText) => {
     const text = (typeof overrideText === 'string' ? overrideText : input).trim()
-    if (!text || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
-    appendMessage({ role: 'user', content: text })
-    wsRef.current.send(JSON.stringify({ type: 'chat', message: text }))
+    if (!text && !attachedImage) return
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
+    let imageUrl = null
+    let finalText = text
+    if (attachedImage) {
+      try {
+        const form = new FormData()
+        form.append('image', attachedImage)
+        const r = await authFetch(`${API_URL}/api/upload-image`, { method: 'POST', body: form })
+        const d = await r.json()
+        if (!r.ok || !d.success) throw new Error(d.error || 'Gorsel yuklenemedi.')
+        imageUrl = d.url
+        finalText = text ? `${text}\n[Ekli gorsel: ${d.url}]` : `[Ekli gorsel: ${d.url}]`
+      } catch (err) {
+        setToast({ message: err.message || 'Gorsel yuklenemedi.', type: 'error' })
+        return
+      }
+    }
+    appendMessage({ role: 'user', content: finalText, image: imageUrl })
+    wsRef.current.send(JSON.stringify({ type: 'chat', message: finalText }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
     setLastError(null)
@@ -1337,7 +1392,10 @@ export default function App() {
           {messages.map((m, i) => (
             <div key={i} className={`sd-msg-row ${m.role}`}>
               {m.role === 'user'
-                ? <div className="sd-msg-bubble-user">{m.content}</div>
+                ? (<div className="sd-msg-bubble-user">
+                    {m.image && <img src={m.image} className="sd-msg-image" alt="Yuklenen gorsel" />}
+                    {m.image ? m.content.replace(/\[Ekli gorsel: [^\]]+\]/g, '').trim() : m.content}
+                  </div>)
                 : <div className="sd-msg-text-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
               }
             </div>
@@ -1373,6 +1431,21 @@ export default function App() {
               </select>
               <span className="sd-composer-model">· Model: {currentModel}</span>
             </div>
+            {attachedImage && (
+              <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
+                <img src={attachedPreview} alt="" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
+                <button className="sd-btn sd-btn-ghost" onClick={removeAttachment} style={{ minHeight: 28, padding: '0 6px' }}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
+            <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
+              <Icon name="file" size={18} />
+              <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
+            </label>
+            <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
+              <Icon name="mic" size={18} />
+            </button>
             <textarea
               className="sd-composer-input"
               value={input}
@@ -1384,7 +1457,7 @@ export default function App() {
               style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
             />
             <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-              disabled={!connected || !input.trim()} style={{ minHeight: 44, minWidth: 44, padding: 0 }}>
+              disabled={!connected || (!input.trim() && !attachedImage)} style={{ minHeight: 44, minWidth: 44, padding: 0 }}>
               <Icon name="send" size={16} />
             </button>
           </div>

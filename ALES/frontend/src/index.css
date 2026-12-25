@@ -250,6 +250,14 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   font-size: var(--text-sm);
   line-height: 1.5;
 }
+.sd-msg-bubble-user .sd-msg-image {
+  width: min(220px, 75%);
+  height: auto;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255,255,255,0.25);
+  margin-top: 8px;
+  display: block;
+}
 
 .sd-msg-text-assistant {
   display: inline-block;
