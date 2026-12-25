@@ -286,6 +286,53 @@ def save_projects(projects: list):
     cfg["projects"] = projects
     save_config(cfg)
 
+
+def load_schedules() -> list:
+    for f in [SCHEDULES_FILE, Path('schedules.json')]:
+        if f.exists():
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+                if isinstance(data, list): return data
+                if isinstance(data, dict) and isinstance(data.get("schedules"), list): return data["schedules"]
+            except: pass
+    return []
+
+
+def save_schedules(schedules: list):
+    SCHEDULES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SCHEDULES_FILE.write_text(json.dumps(schedules, ensure_ascii=False, indent=2), encoding='utf-8')
+    try: Path('schedules.json').write_text(json.dumps(schedules, ensure_ascii=False, indent=2), encoding='utf-8')
+    except: pass
+
+
+def load_notifications() -> list:
+    for f in [NOTIF_FILE, Path('notifications.json')]:
+        if f.exists():
+            try: return json.loads(f.read_text(encoding='utf-8'))
+            except: pass
+    return []
+
+
+def save_notifications(notifications: list):
+    NOTIF_FILE.parent.mkdir(parents=True, exist_ok=True)
+    NOTIF_FILE.write_text(json.dumps(notifications, ensure_ascii=False, indent=2), encoding='utf-8')
+    try: Path('notifications.json').write_text(json.dumps(notifications, ensure_ascii=False, indent=2), encoding='utf-8')
+    except: pass
+
+
+def append_notification(title: str, message: str, schedule_id: str | None = None) -> dict:
+    """Yeni bir bildirim ekler (zamanlayici tetiklemesi yollar buraya)."""
+    notifs = list(load_notifications())
+    item = {"id": str(int(datetime.now().timestamp() * 1000)),
+            "title": (title or "Hatırlatma").strip(),
+            "message": (message or "").strip(),
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+    if schedule_id:
+        item["schedule_id"] = schedule_id
+    notifs.insert(0, item)
+    save_notifications(notifs[:200])
+    return item
+
 print(f"[CONFIG] AppData klasoru: {APPDATA}")
 
 # ═══════════════════════════════════════════════════════════════════

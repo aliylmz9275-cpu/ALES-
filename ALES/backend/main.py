@@ -85,6 +85,11 @@ from config_manager import (
     save_memory,
     get_projects,
     save_projects,
+    load_schedules,
+    save_schedules,
+    load_notifications,
+    append_notification,
+    save_notifications,
 )
 from cost_tracker import (
     get_all_sessions_cost,
@@ -237,6 +242,7 @@ _permission_results: dict = {}
 
 _router: LLMRouter | None = None
 _discovery = None  # ModelDiscovery, started on app startup
+_schedule_task = None  # background schedule loop task
 
 
 def _get_router() -> LLMRouter:
@@ -1309,6 +1315,92 @@ async def api_todos_set(request: Request, context: Annotated[UserContext, Depend
     return {"success": bool(ok)}
 
 
+# ─── ZAMANLAMA (SCHEDULES) / BILDIRIMLER (NOTIFICATIONS)
+# Basit loop calisma saati kutusunda bekleyen gorevler; her due olan zamanlama
+# bir bildirimi notlari dosyasina ekler ve (aktif oturum varsa) websocket'e yollar.
+@app.get("/api/schedules")
+async def api_schedules_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kayitli zamanlanmis gorev listesi."""
+    return {"success": True, "schedules": load_schedules() or []}
+
+
+@app.post("/api/schedules")
+async def api_schedules_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Zamanli gorev ekler: HH:MM gunluk calisma saati + mesaj."""
+    data = await request.json()
+    time_str = (data.get("time") or "").strip()
+    message = (data.get("message") or "").strip()
+    if not time_str or not message:
+        return JSONResponse({"success": False, "error": "time ve message gerekli"}, status_code=400)
+    try:
+        hours, minutes = time_str.split(":")
+        if not (0 <= int(hours) <= 23 and 0 <= int(minutes) <= 59):
+            raise ValueError
+    except (ValueError, AttributeError):
+        return JSONResponse({"success": False, "error": "gecersiz zaman (HH:MM)"}, status_code=400)
+    schedules = list(load_schedules() or [])
+    item = {
+        "id": str(int(time.time() * 1000)),
+        "time": f"{int(hours):02d}:{int(minutes):02d}",
+        "message": message,
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    schedules.append(item)
+    save_schedules(schedules)
+    return {"success": True, "schedule": item}
+
+
+@app.delete("/api/schedules/{schedule_id}")
+async def api_schedules_delete(schedule_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Zamanli gorevi listeden kaldirir."""
+    schedules = list(load_schedules() or [])
+    kept = [s for s in schedules if s.get("id") != schedule_id]
+    if len(kept) == len(schedules):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_schedules(kept)
+    return {"success": True}
+
+
+@app.get("/api/notifications")
+async def api_notifications_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Oturumun bildirim listesi (eskiden yeniye)."""
+    return {"success": True, "notifications": (load_notifications() or [])[::-1]}
+
+
+@app.delete("/api/notifications/{notification_id}")
+async def api_notifications_delete(notification_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Bildirim siler."""
+    notes = list(load_notifications() or [])
+    kept = [n for n in notes if n.get("id") != notification_id]
+    if len(kept) == len(notes):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_notifications(kept)
+    return {"success": True}
+
+
+# Zaman dongusu: her 30 saniyede bir HH:MM uyusturan zamanlamalari check eder,
+# due olanlara bildirim ekler. Baslik aralikli calisir; websocket`te
+# aktif oturuma Bildirim olusturma olagini yok (load_notifications dosya bazlidir,
+# tum oturumlar gorusur - basit secim).
+async def _schedule_loop():
+    while True:
+        try:
+            now = time.strftime("%H:%M")
+            schedules = load_schedules() or []
+            notes = load_notifications() or []
+            for item in schedules:
+                if item.get("time") == now:
+                    already = any(
+                        n.get("title") == item.get("message") and n.get("schedule_id") == item.get("id")
+                        for n in notes
+                    )
+                    if not already:
+                        append_notification("Hatırlatma", item.get("message"), schedule_id=item.get("id"))
+        except Exception as e:
+            print(f"[SCHEDULE LOOP] hata: {e}")
+        await asyncio.sleep(30)
+
+
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────
 @app.get("/cost")
 async def get_cost(context: Annotated[UserContext, Depends(get_current_user_context)]):
@@ -1689,9 +1781,13 @@ if _DIST_DIR is not None:
 # ─── STARTUP ─────────────────────────────────────────────────────
 @app.on_event("startup")
 async def _ales_startup():
-    """Start model discovery on app startup."""
+    """Start model discovery and schedule loop on app startup."""
     # Ensure database tables exist (Postgres when DATABASE_URL set, else SQLite).
     db.init_db()
+
+    global _schedule_task
+    if _schedule_task is None or _schedule_task.done():
+        _schedule_task = asyncio.create_task(_schedule_loop())
 
     # Restore persisted sessions so accounts and data survive restarts.
     restored = 0

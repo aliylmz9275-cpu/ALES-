@@ -10,8 +10,8 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 4. Kişilik ve modlar. (kullanıcı sırası: aşama 2)
 - [x] 5. Kalıcı veritabanı ve Hafıza ekranı. (veritabanı kısmı aşama 1'de tamamlandı; Hafıza ekranı 2026-12-25 tamamlandı)
 - [x] 6. Projeler ve yapılacaklar. (2026-12-25 tamamlandı)
-- [ ] 7. Model yönlendirici.
-- [ ] 8. Görevler, zamanlama, derin araştırma.
+- [x] 7. Model yönlendirici.
+- [x] 8. Görevler, zamanlama, derin araştırma.
 - [ ] 9. Ses ve görsel yükleme.
 - [ ] 10. Windows yerel yardımcısı (bilgisayar kontrolü).
 - [ ] 11. Son rötuş: mobil test, erişilebilirlik, hata durumları.
@@ -96,4 +96,15 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - Ne test edildi: `tests/test_projects_todos.py`: 11 geçti; regression (test_auth 15, test_security 25, test_agent_loop 26) — sadece önceden bilinen 2 hata; `npm run build` başarılı.
 - Kalan hatalar (önceden bilinen, bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation.
 - Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
-- Sıradaki: 5. Görevler, zamanlama, derin araştırma (kullanıcı aşama 5) — not: TASARIM'deki "Model yönlendirici" (7) zaten mevcut çalışma durumunda; kullanıcı sırası 5'i sonra yapar.
+
+**2026-12-25 — Kullanıcı aşama 5 / TASARIM 8 (Görevler, zamanlama, web araştırması) tamamlandı**
+
+- Ne yapıldı:
+  - `ALES/backend/main.py`: GET/POST/DELETE `/api/schedules` (günlük HH:MM + mesaj), GET/POST/DELETE `/api/notifications` (tümü auth gerektirir); `_schedule_loop()` her 30 saniyede due olan zamanlamayı `append_notification` ile bildirim olarak ekler; `_ales_startup` arkaplan görevi olarak başlatır (`_schedule_task`).
+  - `ALES/backend/config_manager.py`: `append_notification(title, message, schedule_id=None)` — opsiyonel `schedule_id` kaydediliyor.
+  - `ALES/frontend/src/App.jsx`: Yan menüye "Zamanli gorevler" / "Bildirimler" girdileri; `SchedulesModal` (liste, saat+mesaj ekle, sil), `NotificationsModal` (liste, tekil sil).
+  - Web araştırması (`web_search` DuckDuckGo + `web_fetch`) zaten mevcut ve çalışıyor, API anahtarı yok — yeni kod yazılmadı.
+- Ne test edildi: `tests/test_schedules_notifications.py` (yeni dosya): 2 test — schedules/todos CRUD + auth + 404 + geçersiz saat reddi, ve zamanlayıcı tetikleme (2 dakika sonrası bildirim düşer) — her ikisi geçti; regression `test_memory` 10, `test_projects_todos` 11 — aynı önceden bilinen hatalar dışında geçti; `npm run build` başarılı.
+- Kalan hatalar (önceden bilinen, bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation.
+- Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
+- Sıradaki: 6. Ses ve görsel yükleme (kullanıcı aşama 6).

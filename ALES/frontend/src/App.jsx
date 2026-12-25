@@ -812,6 +812,156 @@ function TodosModal({ onClose }) {
   )
 }
 
+function SchedulesModal({ onClose }) {
+  const [schedules, setSchedules] = useState([])
+  const [time, setTime] = useState('')
+  const [message, setMessage] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  const load = () => {
+    let ignored = false
+    authFetch(`${API_URL}/api/schedules`)
+      .then(async r => {
+        if (!ignored && r.ok) { const d = await r.json(); if (Array.isArray(d.schedules)) setSchedules(d.schedules) }
+      })
+      .catch(() => {})
+    return () => { ignored = true }
+  }
+  useEffect(() => { load() }, [])
+
+  const addSchedule = (e) => {
+    e.preventDefault()
+    const t = time.trim(), m = message.trim()
+    if (!t || !m) return
+    setSaving(true)
+    authFetch(`${API_URL}/api/schedules`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ time: t, message: m }),
+    })
+      .then(async r => {
+        const d = await r.json()
+        if (!r.ok || !d.success) setToast({ message: d.error || 'Eklenemedi.', type: 'error' })
+        else { setSchedules([d.schedule, ...schedules]); setTime(''); setMessage('') }
+      })
+      .catch(() => setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }))
+      .finally(() => setSaving(false))
+  }
+
+  const deleteSchedule = (id) => {
+    setSaving(true)
+    authFetch(`${API_URL}/api/schedules/${id}`, { method: 'DELETE' })
+      .then(async r => {
+        const d = await r.json()
+        if (!r.ok || !d.success) setToast({ message: d.error || 'Silinemedi.', type: 'error' })
+      })
+      .catch(() => setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }))
+      .finally(() => { setSaving(false); load() })
+  }
+
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">Zamanlama</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Zamanli gorevler (gunluk HH:MM)</div>
+          {schedules.length === 0 ? (
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+              Zamanli gorev yok. Aşağıdan ekleyebilirsin.
+            </div>
+          ) : (
+            schedules.map(s => (
+              <div key={s.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
+                <span style={{ fontWeight: 600, minWidth: 50 }}>{s.time}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{s.message}</span>
+                <div className="sd-settings-spacer" />
+                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>{s.created_at || ''}</span>
+                <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteSchedule(s.id)}>Sil</button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Yeni zamanli gorev</div>
+          <form onSubmit={addSchedule} style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            <input className="sd-input" type="time" value={time} onChange={e => setTime(e.target.value)} />
+            <input className="sd-input" placeholder="Ornek: toplantı hatirlatmasi" value={message} onChange={e => setMessage(e.target.value)} />
+            <button className="sd-btn sd-btn-primary" disabled={saving || !time || !message} style={{ minHeight: 44 }}>{saving ? 'Ekleniyor…' : 'Ekle'}</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NotificationsModal({ onClose }) {
+  const [notifications, setNotifications] = useState([])
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  const load = () => {
+    let ignored = false
+    authFetch(`${API_URL}/api/notifications`)
+      .then(async r => {
+        if (!ignored && r.ok) { const d = await r.json(); if (Array.isArray(d.notifications)) setNotifications(d.notifications) }
+      })
+      .catch(() => {})
+    return () => { ignored = true }
+  }
+  useEffect(() => { load() }, [])
+
+  const deleteNotification = (id) => {
+    setSaving(true)
+    authFetch(`${API_URL}/api/notifications/${id}`, { method: 'DELETE' })
+      .then(async r => {
+        const d = await r.json()
+        if (!r.ok || !d.success) setToast({ message: d.error || 'Silinemedi.', type: 'error' })
+      })
+      .catch(() => setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }))
+      .finally(() => { setSaving(false); load() })
+  }
+
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">Bildirimler</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Bildirimler (eskiden yeniye)</div>
+          {notifications.length === 0 ? (
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+              Bildirim yok.
+            </div>
+          ) : (
+            notifications.map(n => (
+              <div key={n.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
+                <span style={{ fontWeight: 600 }}>{n.title || 'Hatirlatma'}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{n.message || ''}</span>
+                <div className="sd-settings-spacer" />
+                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>{n.time || ''}</span>
+                <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteNotification(n.id)}>Sil</button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── MAIN APP ────────────────────────────────────────────────────
 export default function App() {
   const [authChecking, setAuthChecking] = useState(true)
@@ -831,6 +981,8 @@ export default function App() {
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [showProjects, setShowProjects] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
+  const [showSchedules, setShowSchedules] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -1138,6 +1290,14 @@ export default function App() {
           <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowTodos(true) }}>
             <Icon name="check" size={18} /> Görevler
           </div>
+          <div className="sd-drawer-divider" />
+          <div className="sd-drawer-section-title">Zamanlama</div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowSchedules(true) }}>
+            <Icon name="list" size={18} /> Zamanli gorevler
+          </div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowNotifications(true) }}>
+            <Icon name="star" size={18} /> Bildirimler
+          </div>
         </div>
       </div>
 
@@ -1147,6 +1307,8 @@ export default function App() {
       {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
       {showProjects && <ProjectsModal onClose={() => setShowProjects(false)} />}
       {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
+      {showSchedules && <SchedulesModal onClose={() => setShowSchedules(false)} />}
+      {showNotifications && <NotificationsModal onClose={() => setShowNotifications(false)} />}
 
       {/* Main: header fixed, messages scroll */}
       <header className="sd-topbar">
