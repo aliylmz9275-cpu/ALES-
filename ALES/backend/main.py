@@ -83,6 +83,8 @@ from config_manager import (
     set_system_prompt,
     load_memory,
     save_memory,
+    get_projects,
+    save_projects,
 )
 from cost_tracker import (
     get_all_sessions_cost,
@@ -107,6 +109,7 @@ from security.auth import (
     get_user_cwd,
     get_user_todos,
     set_user_cwd,
+    set_user_todos,
     update_session_data,
 )
 from security.middleware import (
@@ -1225,6 +1228,85 @@ async def api_memory_delete(item_id: str, context: Annotated[UserContext, Depend
     mem["short"] = kept
     save_memory(mem)
     return {"success": True}
+
+
+# ─── PROJELER (TASARIM.MD #6 / kullanici aşama 4): liste, secim, silme
+# Proje = {id, name, cwd}; secilen projenin cwd'i oturum calisma dizini olur,
+# bu sayi run_agent o klasordaki CLAUDE.md + .ales/memory'i okur.
+@app.get("/api/projects")
+async def api_projects_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kayitli proje listesi ve etkin proje (oturum config'inden)."""
+    projects = get_projects()
+    active = None
+    try:
+        cfg = get_session_data(context.session_id) or {}
+        active = (cfg.get("config") or {}).get("active_project")
+    except Exception:
+        pass
+    return {"success": True, "projects": projects, "active": active}
+
+
+@app.post("/api/projects")
+async def api_projects_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yeni proje ekler."""
+    data = await request.json()
+    name = (data.get("name") or "").strip()
+    cwd = (data.get("cwd") or "").strip()
+    if not name:
+        return JSONResponse({"success": False, "error": "proje adi gerekli"}, status_code=400)
+    projects = list(get_projects())
+    project = {"id": str(int(time.time() * 1000)), "name": name, "cwd": cwd,
+               "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    projects.append(project)
+    save_projects(projects)
+    return {"success": True, "project": project}
+
+
+@app.post("/api/projects/active")
+async def api_projects_set_active(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Etkin projeyi secer: oturumun calisma dizini o projenin cwd'i olur."""
+    data = await request.json()
+    pid = (data.get("project_id") or "").strip()
+    projects = get_projects()
+    project = next((p for p in projects if p.get("id") == pid), None)
+    if not project:
+        return JSONResponse({"success": False, "error": "proje bulunamadi"}, status_code=404)
+    cfg = get_session_data(context.session_id) or {}
+    c = dict(cfg.get("config") or {})
+    c["active_project"] = pid
+    update_session_data(context.session_id, {"config": c})
+    set_user_cwd(context.session_id, project.get("cwd") or "")
+    return {"success": True, "active": pid, "cwd": project.get("cwd") or ""}
+
+
+@app.delete("/api/projects/{project_id}")
+async def api_projects_delete(project_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Projeyi listeden kaldirir."""
+    projects = list(get_projects())
+    kept = [p for p in projects if p.get("id") != project_id]
+    if len(kept) == len(projects):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_projects(kept)
+    return {"success": True}
+
+
+# ─── YAPILACAKLAR LISTESI (TASARIM.MD #6 / kullanici aşama 4): oturum bazli
+# todo_write aracinin ayni verisini okur; UI ve agent payisir listesi.
+@app.get("/api/todos")
+async def api_todos_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Oturumun yapilacaklar listesi."""
+    return {"success": True, "todos": get_user_todos(context.session_id) or []}
+
+
+@app.post("/api/todos")
+async def api_todos_set(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yapilacaklar listesini kaydeder (tam liste degisim)."""
+    data = await request.json()
+    todos = data.get("todos")
+    if not isinstance(todos, list):
+        return JSONResponse({"success": False, "error": "todos listesi gerekli"}, status_code=400)
+    ok = set_user_todos(context.session_id, todos)
+    return {"success": bool(ok)}
 
 
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────

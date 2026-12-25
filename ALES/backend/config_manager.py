@@ -275,6 +275,17 @@ def save_memory(mem: dict):
     try: Path('memory.json').write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding='utf-8')
     except: pass
 
+
+def get_projects() -> list:
+    """Kayitli projeler: [{id, name, cwd, created_at}]. config.json['projects']."""
+    return load_config().get("projects") or []
+
+
+def save_projects(projects: list):
+    cfg = load_config()
+    cfg["projects"] = projects
+    save_config(cfg)
+
 print(f"[CONFIG] AppData klasoru: {APPDATA}")
 
 # ═══════════════════════════════════════════════════════════════════

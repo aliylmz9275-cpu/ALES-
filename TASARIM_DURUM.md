@@ -9,7 +9,7 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 3. Sohbet ekranı, yazı kutusu, izin penceresi.
 - [x] 4. Kişilik ve modlar. (kullanıcı sırası: aşama 2)
 - [x] 5. Kalıcı veritabanı ve Hafıza ekranı. (veritabanı kısmı aşama 1'de tamamlandı; Hafıza ekranı 2026-12-25 tamamlandı)
-- [ ] 6. Projeler ve yapılacaklar.
+- [x] 6. Projeler ve yapılacaklar. (2026-12-25 tamamlandı)
 - [ ] 7. Model yönlendirici.
 - [ ] 8. Görevler, zamanlama, derin araştırma.
 - [ ] 9. Ses ve görsel yükleme.
@@ -82,4 +82,18 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - Ne test edildi: `tests/test_memory.py`: 10 geçti; `/tmp/stage3_smoke.py`: CRUD işlemleri + `run_agent` sistem promptuna hafıza enjeksiyonu ve temizlendiğinde kalkışı — tamamı geçti; `npm run build` başarılı.
 - Kalan hatalar (hiçbiri bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation (önceden bilinen).
 - Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
-- Sıradaki: 6. Projeler ve yapılacaklar (kullanıcı aşama 4).
+
+**2026-12-25 — Kullanıcı aşama 4 / TASARIM 6 (Projeler ve görevler) tamamlandı**
+
+- Ne yapıldı:
+  - `ALES/backend/config_manager.py`: `get_projects()`/`save_projects()` — proje listesi config.json['projects']'de ({id, name, cwd, created_at}).
+  - `ALES/backend/main.py`:
+    - Projeler: GET/POST /api/projects, POST /api/projects/active (oturum config'ine active_project yazar + set_user_cwd -> sonraki sohbetlerde run_agent o klasordaki CLAUDE.md + .ales/memory'i okur), DELETE /api/projects/{id}.
+    - Görevler: GET/POST /api/todos (oturum bazli, set_user_todos/get_user_todos; todo_write aracinin ayni verisini okur).
+    - Tümü auth gerektirir.
+  - `ALES/frontend/src/App.jsx`: Yan menüye "Projeler" / "Görevler" girdileri; ProjectsModal (listele, seç, ekle, sil; seçili projenin cwd'i gösterilir), TodosModal (ekle, tamamla/işaretle, sil, durum gösterimi).
+  - `ALES/backend/tests/test_projects_todos.py` (yeni dosya): 11 test.
+- Ne test edildi: `tests/test_projects_todos.py`: 11 geçti; regression (test_auth 15, test_security 25, test_agent_loop 26) — sadece önceden bilinen 2 hata; `npm run build` başarılı.
+- Kalan hatalar (önceden bilinen, bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation.
+- Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
+- Sıradaki: 5. Görevler, zamanlama, derin araştırma (kullanıcı aşama 5) — not: TASARIM'deki "Model yönlendirici" (7) zaten mevcut çalışma durumunda; kullanıcı sırası 5'i sonra yapar.

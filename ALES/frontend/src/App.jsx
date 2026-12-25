@@ -594,6 +594,224 @@ function MemoryModal({ onClose }) {
   )
 }
 
+// ─── PROJELER MODAL (TASARIM.MD #6): liste, secim, ekle, sil
+function ProjectsModal({ onClose }) {
+  const [projects, setProjects] = useState([])
+  const [active, setActive] = useState(null)
+  const [name, setName] = useState('')
+  const [cwd, setCwd] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    let ignored = false
+    authFetch(`${API_URL}/api/projects`)
+      .then(async r => {
+        const d = await r.json()
+        if (r.ok && d.success) {
+          setProjects(d.projects || [])
+          setActive(d.active || null)
+        }
+      })
+      .catch(() => {})
+    return () => { ignored = true }
+  }, [])
+
+  const addProject = async (e) => {
+    e.preventDefault()
+    const n = name.trim()
+    if (!n) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/projects`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: n, cwd: cwd.trim() }),
+      })
+      const d = await r.json()
+      if (r.ok && d.success) {
+        setProjects([d.project, ...projects])
+        setName('')
+        setCwd('')
+      } else {
+        setToast({ message: d.error || 'Eklenemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const selectProject = async (id) => {
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/projects/active`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: id }),
+      })
+      const d = await r.json()
+      if (r.ok && d.success) {
+        setActive(d.active)
+        setToast({ message: 'Proje seçildi: ' + (d.cwd || '(bu klasör)'), type: 'success' })
+      } else {
+        setToast({ message: d.error || 'Seçilemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const deleteProject = async (id) => {
+    if (!window.confirm('Bu proje listeden çıkarılsın mı?')) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      const d = await r.json()
+      if (r.ok && d.success) {
+        setProjects(projects.filter(p => p.id !== id))
+        if (active === id) setActive(null)
+      } else {
+        setToast({ message: d.error || 'Silinemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">Projeler</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Kayitli projeler</div>
+          {projects.length === 0 ? (
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+              Henüz proje yok. Aşağıdan ekleyebilirsin.
+            </div>
+          ) : (
+            projects.map(p => (
+              <div key={p.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
+                <span className="sd-settings-item-lead" title={p.name}>{p.name}</span>
+                <div className="sd-settings-spacer" />
+                <span className="sd-settings-item-value" title={p.cwd || ''}>{p.cwd || '(bu klasör)'}</span>
+                <button className="sd-btn sd-btn-ghost" disabled={active === p.id} style={{ minHeight: 36, padding: '0 8px', fontSize: 'var(--text-xs)' }} onClick={() => selectProject(p.id)}>
+                  {active === p.id ? 'Seçili' : 'Seç'}
+                </button>
+                <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteProject(p.id)}>Sil</button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Yeni proje</div>
+          <form onSubmit={addProject} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+            <input className="sd-input" placeholder="Proje adi (örn. web sitesi)" value={name} onChange={e => setName(e.target.value)} />
+            <input className="sd-input" placeholder="Klasor yolu (bos birakilabilir)" value={cwd} onChange={e => setCwd(e.target.value)} />
+            <button className="sd-btn sd-btn-primary" disabled={saving || !name.trim()} style={{ minHeight: 44 }}>{saving ? 'Ekleniyor…' : 'Proje ekle'}</button>
+          </form>
+          <div className="sd-settings-item-value" style={{ color: 'var(--text-dim)' }}>
+            Secilen projenin klasoru sohbetin calisma dizini olur (CLAUDE.md ve hafiza o klasora baglidir).
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── YAPILACAKLAR MODAL (TASARIM.MD #6): ekle, tamamla/isaretle, sil
+function TodosModal({ onClose }) {
+  const [todos, setTodos] = useState([])
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    let ignored = false
+    authFetch(`${API_URL}/api/todos`)
+      .then(async r => {
+        const d = await r.json()
+        if (r.ok && Array.isArray(d.todos)) setTodos(d.todos)
+      })
+      .catch(() => {})
+    return () => { ignored = true }
+  }, [])
+
+  const save = async (next) => {
+    setTodos(next)
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/todos`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ todos: next }),
+      })
+      const d = await r.json()
+      if (!r.ok || !d.success) {
+        setToast({ message: d.error || 'Kaydedilemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const addTodo = (e) => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    const item = { id: String(Date.now()), text: t, status: 'pending' }
+    save([item, ...todos])
+    setText('')
+  }
+
+  const toggleTodo = (id) => {
+    save(todos.map(t => (t.id === id ? { ...t, status: t.status === 'done' ? 'pending' : 'done' } : t)))
+  }
+
+  const deleteTodo = (id) => {
+    save(todos.filter(t => t.id !== id))
+  }
+
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">Görevler</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Yapilacaklar</div>
+          {todos.length === 0 ? (
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+              Henüz görev yok. Aşağıdan ekleyebilirsin.
+            </div>
+          ) : (
+            todos.map(t => (
+              <div key={t.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
+                <input type="checkbox" checked={t.status === 'done'} style={{ accentColor: 'var(--accent)' }} onChange={() => toggleTodo(t.id)} />
+                <span style={{ textDecoration: t.status === 'done' ? 'line-through' : 'none', color: t.status === 'done' ? 'var(--text-dim)' : 'var(--text)' }}>{t.text}</span>
+                <div className="sd-settings-spacer" />
+                <span className="sd-settings-item-value">{t.status === 'done' ? 'Tamamlandi' : t.status === 'in_progress' ? 'Devam ediyor' : 'Bekliyor'}</span>
+                <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteTodo(t.id)}>Sil</button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Yeni görev</div>
+          <form onSubmit={addTodo} style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <input className="sd-input" placeholder="Ornek: raporu bitir" value={text} onChange={e => setText(e.target.value)} />
+            <button className="sd-btn sd-btn-primary" disabled={saving || !text.trim()} style={{ minHeight: 44 }}>{saving ? 'Ekleniyor…' : 'Ekle'}</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── MAIN APP ────────────────────────────────────────────────────
 export default function App() {
   const [authChecking, setAuthChecking] = useState(true)
@@ -611,6 +829,8 @@ export default function App() {
     { id: 'ajan', label: 'Ajan', description: 'Eylem odakli, aracı calistirir' },
   ])
   const [memoryOpen, setMemoryOpen] = useState(false)
+  const [showProjects, setShowProjects] = useState(false)
+  const [showTodos, setShowTodos] = useState(false)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -910,6 +1130,14 @@ export default function App() {
           <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setMemoryOpen(true) }}>
             <Icon name="list" size={18} /> Hafıza
           </div>
+          <div className="sd-drawer-divider" />
+          <div className="sd-drawer-section-title">Projeler</div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowProjects(true) }}>
+            <Icon name="file" size={18} /> Projeler
+          </div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowTodos(true) }}>
+            <Icon name="check" size={18} /> Görevler
+          </div>
         </div>
       </div>
 
@@ -917,6 +1145,8 @@ export default function App() {
 
       {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} />}
       {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
+      {showProjects && <ProjectsModal onClose={() => setShowProjects(false)} />}
+      {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
 
       {/* Main: header fixed, messages scroll */}
       <header className="sd-topbar">
