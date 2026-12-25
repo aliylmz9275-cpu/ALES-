@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import Icon from './icons'
 
 const isElectron = typeof window !== 'undefined' && window.ales?.isElectron
@@ -20,7 +20,8 @@ const getGreeting = () => {
 }
 
 function authFetch(url, opts = {}) {
-  return fetch(url, { ...opts, headers: { ...(opts.headers || {}) } })
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ales_token') : null
+  return fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
 }
 
 // Safe markdown rendering - minimal subset, no HTML passthrough
@@ -49,6 +50,23 @@ function renderMarkdown(text) {
   return html
 }
 
+// ─── Toast notification ───────────────────────────────────────────────
+function Toast({ open, message, type = 'info', onClose }) {
+  if (!open) return null
+  const colors = {
+    success: { bg: 'var(--accent)', text: '#fff' },
+    error: { bg: 'var(--red)', text: '#fff' },
+    info: { bg: 'var(--surface-elevated)', text: 'var(--text)' },
+  }
+  const c = colors[type] || colors.info
+  return (
+    <div className="sd-toast" style={{ background: c.bg, color: c.text }}>
+      {message}
+      <button className="sd-toast-close" onClick={onClose} aria-label="Kapat">×</button>
+    </div>
+  )
+}
+
 // ─── LOGIN SCREEN ────────────────────────────────────────────────
 function LoginScreen({ onAuthenticated }) {
   const [mode, setMode] = useState('login')
@@ -63,7 +81,7 @@ function LoginScreen({ onAuthenticated }) {
     if (!code) { setError('Erişim kodunu girin.'); return }
     setLoading(true); setError('')
     try {
-      const res = await authFetch(`${API_URL}/api/profile/load`, {
+      const res = await authFetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ access_code: code })
@@ -71,7 +89,8 @@ function LoginScreen({ onAuthenticated }) {
       const data = await res.json()
       if (res.ok && (data.success || data.ok)) {
         localStorage.setItem(ACCESS_CODE_KEY, code)
-        onAuthenticated({ access_code: code, name: data.name || `Profil_${code}` })
+        if (data.token) localStorage.setItem('ales_token', data.token)
+        onAuthenticated({ access_code: code, name: data.profile_name || data.name || `Profil_${code}` })
       } else {
         setError(data.error || 'Geçersiz erişim kodu.')
       }
@@ -96,6 +115,7 @@ function LoginScreen({ onAuthenticated }) {
       const data = await res.json()
       if (res.ok && data.success) {
         localStorage.setItem(ACCESS_CODE_KEY, code)
+        if (data.token) localStorage.setItem('ales_token', data.token)
         onAuthenticated({ access_code: code, name: data.profile_name || n })
       } else {
         setError(data.error || 'Kayıt başarısız.')
@@ -141,23 +161,10 @@ function LoginScreen({ onAuthenticated }) {
 function SettingsModal({ accessCode, onClose }) {
   const [showKey, setShowKey] = useState({})
   const [saving, setSaving] = useState(false)
-
-  const handleSave = async (e) => {
-    e.preventDefault(); setSaving(true)
-    try {
-      const nonEmpty = {}
-      Object.entries(keys).forEach(([k, v]) => { if (v.trim()) nonEmpty[k] = v.trim() })
-      if (accessCode && Object.keys(nonEmpty).length > 0) {
-        await authFetch(`${API_URL}/api/profile/save`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ access_code: accessCode, keys: nonEmpty })
-        })
-      }
-    } catch {}
-    finally { setSaving(false) }
-  }
-
-  const PROVIDERS = [
+  const [loading, setLoading] = useState(true)
+  const [toast, setToast] = useState(null)
+  const [theme, setTheme] = useState(localStorage.getItem('ales_theme') || 'dark')
+  const [providers, setProviders] = useState([
     { id: 'groq', name: 'Groq', key: 'groq_key', placeholder: 'gsk_...' },
     { id: 'gemini', name: 'Gemini', key: 'gemini_key', placeholder: 'AIza...' },
     { id: 'openrouter', name: 'OpenRouter', key: 'openrouter_key', placeholder: 'sk-or-...' },
@@ -165,8 +172,74 @@ function SettingsModal({ accessCode, onClose }) {
     { id: 'nvidia', name: 'NVIDIA', key: 'nvidia_key', placeholder: 'nvapi-...' },
     { id: 'sambanova', name: 'SambaNova', key: 'sambanova_key', placeholder: 'sn-...' },
     { id: 'openai', name: 'OpenAI', key: 'openai_key', placeholder: 'sk-...' },
-  ]
+  ])
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
+  const [showAdvanced, setShowAdvanced] = useState(false)
+
+  useEffect(() => {
+    if (theme === 'dark') document.documentElement.classList.add('theme-dark')
+    else document.documentElement.classList.remove('theme-dark')
+  }, [theme])
+
+  useEffect(() => {
+    loadKeys()
+  }, [])
+
+  const loadKeys = async () => {
+    try {
+      const res = await authFetch(`${API_URL}/api/profile/me`, {
+        method: 'GET', headers: { 'Content-Type': 'application/json' }
+      })
+      const data = await res.json()
+      if (res.ok && data.success && data.keys) {
+        const next = { ...keys }
+        Object.keys(next).forEach(k => {
+          if (data.keys[k] !== undefined) next[k] = data.keys[k] || ''
+        })
+        setKeys(next)
+        setToast({ message: 'API anahtarları yüklendi.', type: 'success' })
+      }
+    } catch {}
+    finally { setLoading(false) }
+  }
+
+  const handleSave = async (e) => {
+    e.preventDefault(); setSaving(true)
+    try {
+      const nonEmpty = {}
+      Object.entries(keys).forEach(([k, v]) => { if (v.trim()) nonEmpty[k] = v.trim() })
+      if (accessCode && Object.keys(nonEmpty).length > 0) {
+        const res = await authFetch(`${API_URL}/api/profile/save`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_code: accessCode, keys: nonEmpty })
+        })
+        const data = await res.json()
+        if (res.ok && data.success) {
+          setToast({ message: 'API anahtarları kaydedildi.', type: 'success' })
+        } else {
+          setToast({ message: data.error || 'Kaydetme başarısız.', type: 'error' })
+        }
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const handleDeleteProfile = async () => {
+    if (!window.confirm('Profili silmek istediğinize emin misiniz? Bu işlem geri alınamaz.')) return
+    try {
+      const res = await authFetch(`${API_URL}/api/profile/delete`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_code: accessCode })
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        localStorage.removeItem(ACCESS_CODE_KEY)
+        window.location.reload()
+      } else {
+        setToast({ message: data.error || 'Silme başarısız.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+  }
 
   return (
     <div className="sd-settings-screen">
@@ -177,57 +250,75 @@ function SettingsModal({ accessCode, onClose }) {
         <div className="sd-settings-title">Ayarlar</div>
       </div>
       <div className="sd-settings-list">
+        {/* Profile */}
         <div className="sd-settings-section">
-          <div className="sd-settings-item" onClick={() => {}}>
+          <div className="sd-settings-item" style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Profil</div>
             <div className="sd-settings-item-value">{accessCode}</div>
           </div>
-          <div className="sd-settings-item">
+          <div className="sd-settings-item" onClick={() => {}} style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Hesap</div>
             <div className="sd-settings-item-value">Profili düzenle</div>
           </div>
-          <div className="sd-settings-item">
+          <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             <div className="sd-settings-item-lead">Görünüm</div>
-            <div className="sd-settings-item-value">Koyu tema</div>
+            <div className="sd-settings-item-value">{theme === 'dark' ? 'Koyu tema' : 'Açık tema'}</div>
           </div>
-          <div className="sd-settings-item">
+          <div className="sd-settings-item" style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Model</div>
             <div className="sd-settings-item-value">Otomatik seç</div>
           </div>
-          <div className="sd-settings-item" style={{ borderBottom: 'none' }}>
+          <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setShowAdvanced(!showAdvanced)}>
             <div className="sd-settings-item-lead">Gelişmiş</div>
-            <div className="sd-settings-item-value">API anahtarları</div>
+            <div className="sd-settings-item-value">{showAdvanced ? 'Gizle' : 'API anahtarları'}</div>
           </div>
         </div>
-        <div className="sd-settings-section sd-settings-advanced" style={{ display: 'none' }}>
-          <div className="sd-settings-section-title">API Anahtarları</div>
-          {PROVIDERS.map(p => (
-            <div key={p.id} className="sd-settings-provider">
-              <div className="sd-settings-provider-name">{p.name}</div>
-              <input
-                type={showKey[p.key] ? 'text' : 'password'}
-                className="sd-input"
-                placeholder={p.placeholder}
-                value={keys[p.key]}
-                onChange={e => setKeys(prev => ({ ...prev, [p.key]: e.target.value }))}
-              />
-              <button type="button" className="sd-btn sd-btn-ghost"
-                onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
-                style={{ padding: '4px 8px', fontSize: 10 }}>
-                {showKey[p.key] ? <Icon name="eyeoff" size={14} /> : <Icon name="eye" size={14} />}
-              </button>
-            </div>
-          ))}
-          <button className="sd-btn sd-btn-primary" onClick={handleSave} disabled={saving} style={{ marginTop: 14, padding: '10px 20px' }}>
-            {saving ? 'Kaydediliyor…' : 'Kaydet'}
-          </button>
-        </div>
+
+        {/* API keys section (toggleable) */}
+        {showAdvanced && (
+          <div className="sd-settings-section sd-settings-advanced" style={{ marginTop: 0 }}>
+            <div className="sd-settings-section-title">API Anahtarları</div>
+            {providers.map(p => (
+              <div key={p.id} className="sd-settings-provider">
+                <div className="sd-settings-provider-name">{p.name}</div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flex: 1 }}>
+                  <input
+                    type={showKey[p.key] ? 'text' : 'password'}
+                    className="sd-input"
+                    placeholder={p.placeholder}
+                    value={keys[p.key] || ''}
+                    onChange={e => setKeys(prev => ({ ...prev, [p.key]: e.target.value }))}
+                  />
+                  <button type="button" className="sd-btn sd-btn-ghost"
+                    onClick={() => setShowKey(prev => ({ ...prev, [p.key]: !prev[p.key] }))}
+                    style={{ padding: '4px 8px', fontSize: 10 }}>
+                    {showKey[p.key] ? <Icon name="eyeoff" size={14} /> : <Icon name="eye" size={14} />}
+                  </button>
+                </div>
+              </div>
+            ))}
+            <button className="sd-btn sd-btn-primary" onClick={handleSave} disabled={saving} style={{ marginTop: 14, padding: '10px 20px' }}>
+              {saving ? 'Kaydediliyor…' : 'Kaydet'}
+            </button>
+          </div>
+        )}
+
         <div className="sd-settings-spacer" />
-        <button className="sd-btn sd-btn-danger" style={{ width: '100%', marginBottom: 12 }}>
+        <div className="sd-settings-section">
+          <div className="sd-settings-item" style={{ cursor: 'pointer', color: 'var(--red)' }} onClick={handleDeleteProfile}>
+            <div className="sd-settings-item-lead" style={{ color: 'var(--red)' }}>Hesabı Sil</div>
+            <div className="sd-settings-item-value" style={{ color: 'var(--red)' }}>Profil ve anahtarları sil</div>
+          </div>
+        </div>
+        <button className="sd-btn sd-btn-danger" style={{ width: '100%', marginBottom: 12 }} onClick={() => {
+          localStorage.removeItem(ACCESS_CODE_KEY)
+          window.location.reload()
+        }}>
           <Icon name="signout" size={16} style={{ marginRight: 8 }} />
           Çıkış
         </button>
       </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   )
 }
@@ -241,6 +332,7 @@ export default function App() {
   const [input, setInput] = useState('')
   const [connected, setConnected] = useState(false)
   const [thinking, setThinking] = useState(false)
+  const [lastError, setLastError] = useState(null)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -250,11 +342,15 @@ export default function App() {
     return [{ id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }]
   })
   const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id)
+  const [autoScroll, setAutoScroll] = useState(true)
 
   const wsRef = useRef(null)
+  const messagesRef = useRef(null)
   const bottomRef = useRef(null)
+  const scrollBtnRef = useRef(null)
   const reconnectRef = useRef(null)
   const isMountedRef = useRef(true)
+  const isUserScrollingRef = useRef(false)
 
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0]
   const messages = activeConv?.messages || []
@@ -278,6 +374,33 @@ export default function App() {
       .catch(() => {})
       .finally(() => setAuthChecking(false))
   }, [])
+
+  // Scroll management: auto-scroll only when user is at bottom AND not manually scrolling
+  const scrollToBottom = useCallback(() => {
+    if (!autoScroll) return
+    const el = messagesRef.current
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [autoScroll])
+
+  const handleScroll = useCallback((e) => {
+    const el = e.currentTarget
+    const isAtBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+    if (isAtBottom) {
+      isUserScrollingRef.current = false
+      setAutoScroll(true)
+    } else {
+      isUserScrollingRef.current = true
+      setAutoScroll(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (messages.length > 0 && autoScroll) {
+      scrollToBottom()
+    }
+  }, [messages.length, thinking, autoScroll, scrollToBottom])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -308,7 +431,6 @@ export default function App() {
           const ld = await lr.json()
           sid = ld.session_id || ''
         } else {
-          // Session expired → go to login
           localStorage.removeItem(ACCESS_CODE_KEY)
           setAuthUser(null)
           setConnected(false)
@@ -323,7 +445,7 @@ export default function App() {
       if (!isMountedRef.current) return
       const ws = new WebSocket(sid ? `${WS_URL}?session_id=${encodeURIComponent(sid)}` : WS_URL)
       wsRef.current = ws
-      ws.onopen = () => { if (isMountedRef.current) setConnected(true) }
+      ws.onopen = () => { if (isMountedRef.current) { setConnected(true); setLastError(null) } }
       ws.onclose = () => {
         if (isMountedRef.current) {
           setConnected(false)
@@ -338,17 +460,31 @@ export default function App() {
             case 'thinking':
               setThinking(true)
               break
+            case 'status':
+              setThinking(true)
+              break
             case 'response':
               setThinking(false)
               appendMessage({ role: 'assistant', content: data.content })
               break
             case 'error':
               setThinking(false)
+              setConnected(false)
+              setLastError(data.content || 'Bir hata oluştu.')
               if (data.content && data.content.includes('Authentication')) {
                 localStorage.removeItem(ACCESS_CODE_KEY)
                 setAuthUser(null)
-                setConnected(false)
               }
+              break
+            case 'tool_call':
+            case 'tool_result':
+            case 'tool_denied':
+            case 'tool_error':
+            case 'todos':
+            case 'permission_request':
+              // Non-text events: keep UI responsive; no infinite loading.
+              break
+            default:
               break
           }
         } catch {}
@@ -373,6 +509,8 @@ export default function App() {
     wsRef.current.send(JSON.stringify({ type: 'chat', message: text }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
+    setLastError(null)
+    setAutoScroll(true)
   }
 
   const createNewChat = () => {
@@ -380,11 +518,13 @@ export default function App() {
     setConversations(prev => [{ id: newId, title: DEFAULT_CONV_TITLE, messages: [] }, ...prev])
     setActiveConvId(newId)
     setDrawerOpen(false)
+    setAutoScroll(true)
   }
 
   const loadConversation = useCallback((id) => {
     setActiveConvId(id)
     setDrawerOpen(false)
+    setAutoScroll(true)
   }, [])
 
   const deleteConv = (e, id) => {
@@ -421,8 +561,6 @@ export default function App() {
   )
 
   if (!authUser) return <LoginScreen onAuthenticated={u => setAuthUser(u)} />
-
-  const doneCount = 0
 
   return (
     <div className="app-shell sd-shell">
@@ -472,18 +610,24 @@ export default function App() {
       </header>
 
       <div className="sd-chat-wrap">
-        <div className="sd-messages" ref={bottomRef}>
-          {messages.length === 0 && !thinking && (
+        <div className="sd-messages" ref={messagesRef} onScroll={handleScroll}>
+          {messages.length === 0 && !thinking && !lastError && (
             <div className="sd-empty">
               <div className="sd-empty-mark">A</div>
               <div className="sd-empty-greeting">{getGreeting()}</div>
+            </div>
+          )}
+          {lastError && (
+            <div className="sd-empty sd-empty-error">
+              <div className="sd-empty-mark">!</div>
+              <div className="sd-empty-greeting" style={{ color: 'var(--red)' }}>{lastError}</div>
             </div>
           )}
           {messages.map((m, i) => (
             <div key={i} className={`sd-msg-row ${m.role}`}>
               {m.role === 'user'
                 ? <div className="sd-msg-bubble-user">{m.content}</div>
-                : <div className="sd-msg-text-assistant">{renderMarkdown(m.content)}</div>
+                : <div className="sd-msg-text-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
               }
             </div>
           ))}
@@ -498,6 +642,13 @@ export default function App() {
           )}
           <div ref={bottomRef} />
         </div>
+
+        {/* Scroll-to-bottom button (floating, shown when not at bottom) */}
+        {!autoScroll && messages.length > 0 && (
+          <button className="sd-scroll-bottom" onClick={() => { setAutoScroll(true); scrollToBottom() }} title="Aşağıya git">
+            <Icon name="send" size={16} />
+          </button>
+        )}
 
         <div className="sd-composer-wrap">
           <div className="sd-composer-box">
