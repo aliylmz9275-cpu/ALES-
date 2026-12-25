@@ -78,6 +78,7 @@ from cost_tracker import (
 from hooks import create_hook_context, hooks
 from providers import get_router, initialize_router
 from providers.router import LLMRouter, RouterConfig, get_registry
+from providers.model_discovery import get_model_discovery
 from providers.tokens import ContextManager, LoopGuard, TokenCounter
 from security.auth import (
     add_conversation_message,
@@ -202,6 +203,7 @@ _permission_results: dict = {}
 # Session-specific router instances will be created per WebSocket connection
 
 _router: LLMRouter | None = None
+_discovery = None  # ModelDiscovery, started on app startup
 
 
 def _get_router() -> LLMRouter:
@@ -212,9 +214,13 @@ def _get_router() -> LLMRouter:
     session keys) and /status report an empty provider pool and chat answers
     "API anahtari yapilandirilmamis".
     """
-    global _router
+    global _router, _discovery
     if _router is None:
-        _router = initialize_router(keys=get_provider_keys())
+        if _discovery is None:
+            _discovery = get_model_discovery()
+        _router = initialize_router(
+            keys=get_provider_keys(), discovery=_discovery,
+        )
     return _router
 
 
@@ -229,6 +235,7 @@ async def _create_session_router(session_id: str) -> LLMRouter:
     router = LLMRouter(
         config=RouterConfig(),
         registry=get_registry(),
+        discovery=get_model_discovery(),
     )
     await router.initialize_session(session_id, keys)
     return router
@@ -1173,6 +1180,53 @@ async def auth_me(context: Annotated[UserContext, Depends(get_current_user_conte
     }
 
 
+# ─── MODEL DISCOVERY ENDPOINTS ──────────────────────────────────────
+@app.get("/api/models")
+async def api_models(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """List all discovered models per provider (for UI settings display)."""
+    discovery = get_model_discovery()
+    models = discovery.get_all_models()
+    return {
+        "success": True,
+        "models": [
+            {
+                "name": m.name,
+                "provider": m.provider.value,
+                "context_window": m.context_window,
+                "is_free": m.is_free,
+                "supports_chat": m.supports_chat,
+                "supports_tools": m.supports_tools,
+                "is_working": m.is_working,
+                "source": m.source,
+            }
+            for m in models
+        ],
+    }
+
+
+@app.get("/api/models/current")
+async def api_models_current(
+    context: Annotated[UserContext, Depends(get_current_user_context)],
+):
+    """Return the model currently in use per provider (\"Otomatik\" selection)."""
+    discovery = get_model_discovery()
+    current = {}
+    for provider in discovery.registry.list_providers():
+        name = discovery.get_current_model(provider)
+        current[provider.value] = name or "Otomatik"
+    return {"success": True, "current": current}
+
+
+@app.post("/api/models/refresh")
+async def api_models_refresh(
+    context: Annotated[UserContext, Depends(get_current_user_context)],
+):
+    """Trigger an immediate /models refresh from all providers."""
+    discovery = get_model_discovery()
+    await discovery.refresh_all()
+    return {"success": True, "message": "Model listesi yenilendi."}
+
+
 # ─── PROFILE ENDPOINTS (Protected) ───────────────────────────────
 @app.post("/api/profile/save")
 async def api_profile_save(request: Request):
@@ -1313,6 +1367,24 @@ if _DIST_DIR is not None:
 
 
 # ─── STARTUP ─────────────────────────────────────────────────────
+@app.on_event("startup")
+async def _ales_startup():
+    """Start model discovery on app startup."""
+    global _discovery
+    if _discovery is None:
+        _discovery = get_model_discovery()
+    await _discovery.start()
+    print(f"[MODEL DISCOVERY] started (refresh every {_discovery._refresh_interval / 3600:.0f}h)")
+
+
+@app.on_event("shutdown")
+async def _ales_shutdown():
+    """Stop model discovery on app shutdown."""
+    global _discovery
+    if _discovery is not None:
+        await _discovery.stop()
+
+
 if __name__ == "__main__":
     import uvicorn
 

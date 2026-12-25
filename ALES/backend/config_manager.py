@@ -210,6 +210,48 @@ def get_provider_keys() -> dict[str, str]:
             keys[name] = val
     return keys
 
+
+# ═══════════════════════════════════════════════════════════════════════
+# YEDEK MODEL LISTESI (fallback_models.json / config.json['fallback_models'])
+# /models endpoint'leri erisilemedi oldugunda kullanilan kisa model listesi.
+# Tek bir dosyada tutulur; UI'da da gosterilebilir.
+# ═══════════════════════════════════════════════════════════════════════
+
+DEFAULT_FALLBACK_MODELS: dict[str, list[str]] = {
+    "groq": ["llama-3.1-8b-instant"],
+    "gemini": ["gemini-1.5-flash"],
+    "openrouter": ["meta-llama/llama-3.1-70b-instruct"],
+    "cerebras": ["llama3.1-8b"],
+    "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b"],
+    "sambanova": ["Meta-Llama-3.1-8B-Instruct"],
+    "openai": ["gpt-4o-mini"],
+}
+
+
+def get_fallback_models() -> dict[str, list[str]]:
+    """Yedek model listesi: config.json['fallback_models'] override eder."""
+    cfg = load_config()
+    ov = cfg.get("fallback_models")
+    if isinstance(ov, dict):
+        result = {}
+        for prov, models in DEFAULT_FALLBACK_MODELS.items():
+            ov_models = ov.get(prov)
+            if isinstance(ov_models, list) and ov_models:
+                result[prov] = ov_models
+            else:
+                result[prov] = models
+        return result
+    return dict(DEFAULT_FALLBACK_MODELS)
+
+
+def save_fallback_models(models: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Yedek model listesini config.json'a kaydeder."""
+    cfg = load_config()
+    cfg["fallback_models"] = models
+    save_config(cfg)
+    return cfg["fallback_models"]
+
+
 def save_config(cfg: dict):
     CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
     # Local kopyada da tut (backend icin)
