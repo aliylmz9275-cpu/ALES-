@@ -192,6 +192,25 @@ function SettingsModal({ accessCode, onClose }) {
     loadKeys()
   }, [])
 
+  // Gorunce modeli: baslangicta ve her durumda tanimli olmali.
+  useEffect(() => {
+    let ignored = false
+    const loadCurrentModel = async () => {
+      try {
+        const mres = await authFetch(`${API_URL}/api/models/current`, {
+          method: 'GET', headers: { 'Content-Type': 'application/json' }
+        })
+        const mdata = await mres.json()
+        if (!ignored && mres.ok && mdata.success && mdata.current) {
+          const first = Object.values(mdata.current)[0]
+          setCurrentModel(first || 'Otomatik')
+        }
+      } catch { if (!ignored) setCurrentModel('Otomatik') }
+    }
+    loadCurrentModel()
+    return () => { ignored = true }
+  }, [])
+
   const loadKeys = async () => {
     try {
       const res = await authFetch(`${API_URL}/api/profile/me`, {
@@ -205,18 +224,6 @@ function SettingsModal({ accessCode, onClose }) {
         })
         setKeys(next)
         setToast({ message: 'API anahtarları yüklendi.', type: 'success' })
-      }
-    } catch {}
-    // Load current model in use
-    try {
-      const mres = await authFetch(`${API_URL}/api/models/current`, {
-        method: 'GET', headers: { 'Content-Type': 'application/json' }
-      })
-      const mdata = await mres.json()
-      if (mres.ok && mdata.success && mdata.current) {
-        // Show the first provider's current model, or 'Otomatik'
-        const first = Object.values(mdata.current)[0]
-        setCurrentModel(first || 'Otomatik')
       }
     } catch {}
 
