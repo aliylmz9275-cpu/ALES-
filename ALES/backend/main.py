@@ -164,11 +164,25 @@ class ConnectionState:
         self.cancel_flag = False
         self.cwd: str = ""
         self.todos: list = []
+        # Idle-timeout tracking: last event from the model stream, and whether
+        # the idle clock is paused (e.g. while waiting for a permission prompt).
+        self.last_activity: float = 0.0
+        self.idle_paused: bool = False
 
     def cleanup(self):
         """Clean up resources."""
         if self.agent_task and not self.agent_task.done():
             self.agent_task.cancel()
+
+
+def _idle_should_fire(state: "ConnectionState", idle_timeout: float = 45.0) -> bool:
+    """Return True if the idle watchdog should fire for the given connection state.
+
+    Paused while waiting for a user permission prompt — that is not a hang.
+    """
+    if state.idle_paused:
+        return False
+    return time.time() - state.last_activity > idle_timeout
 
 
 # ─── PROJECT MEMORY (ALES.md) ──────────────────────────────────────
@@ -638,6 +652,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             req_id = tool_call.id
                             # Use per-connection state if available, fall back to globals
                             if conn_state:
+                                # Pause the idle watchdog while we wait for the user
+                                # to answer the permission prompt — this is not a hang.
+                                conn_state.idle_paused = True
                                 conn_state.permission_requests[req_id] = asyncio.Event()
                                 conn_state.permission_results[req_id] = None
                                 try:
@@ -646,6 +663,8 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                                     conn_state.permission_results[req_id] = False
                                 allowed = conn_state.permission_results.pop(req_id, False)
                                 conn_state.permission_requests.pop(req_id, None)
+                                conn_state.idle_paused = False
+                                conn_state.last_activity = time.time()
                             else:
                                 _permission_requests[req_id] = asyncio.Event()
                                 _permission_results[req_id] = None
@@ -854,14 +873,21 @@ async def websocket_endpoint(ws: WebSocket):
     async def run_agent_task(user_msg: str):
         """Run agent and send events to WebSocket.
 
-        Plain chat must never hang: the whole per-message agent run is bounded
-        to 60 seconds, after which a short Turkish error is shown instead of
-        leaving the user in an infinite loading state.
+        Plain chat must never hang: if the model sends nothing for 45 seconds,
+        a short Turkish error is shown. Long agent tasks that keep streaming
+        events, and waiting permission prompts, are NOT killed.
         """
+        IDLE_TIMEOUT = 45.0
         conn_state.cancel_flag = False
+        conn_state.last_activity = time.time()
+        conn_state.idle_paused = False
+
+        forward_task: asyncio.Task | None = None
+        watchdog_task: asyncio.Task | None = None
 
         async def _run_and_forward():
             async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
+                conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
                     return
@@ -873,15 +899,38 @@ async def websocket_endpoint(ws: WebSocket):
                     if len(conn_state.conversation_history) > 60:
                         conn_state.conversation_history = conn_state.conversation_history[-40:]
 
+        async def _watchdog():
+            while True:
+                await asyncio.sleep(3)
+                if _idle_should_fire(conn_state, IDLE_TIMEOUT):
+                    if forward_task and not forward_task.done():
+                        forward_task.cancel()
+                    try:
+                        await ws.send_json({"type": "error", "content": "Cevap alınamadı, lütfen tekrar deneyin."})
+                    except Exception:
+                        pass
+                    return
+
+        forward_task = asyncio.create_task(_run_and_forward())
+        watchdog_task = asyncio.create_task(_watchdog())
+
         try:
-            await asyncio.wait_for(_run_and_forward(), timeout=60.0)
-        except asyncio.TimeoutError:
-            await ws.send_json({"type": "error", "content": "Cevap alınamadı, lütfen tekrar deneyin."})
+            await asyncio.wait([forward_task, watchdog_task], return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:
-            await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled"})
             raise
-        except (OSError, RuntimeError, ValueError) as e:
-            await ws.send_json({"type": "error", "content": f"Agent error: {e}"})
+        finally:
+            for t in (forward_task, watchdog_task):
+                if t and not t.done():
+                    t.cancel()
+
+        # Surface any error raised by the agent run.
+        if forward_task and forward_task.done() and not forward_task.cancelled():
+            exc = forward_task.exception()
+            if exc is not None:
+                if isinstance(exc, (OSError, RuntimeError, ValueError)):
+                    await ws.send_json({"type": "error", "content": f"Agent error: {exc}"})
+                else:
+                    raise exc
 
     try:
         while True:

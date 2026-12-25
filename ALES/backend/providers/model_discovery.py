@@ -15,6 +15,7 @@ ve var/yok durumu rapor edilir.
 """
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +25,7 @@ import httpx
 from openai import AsyncOpenAI
 
 from .registry import ProviderName, ProviderConfig, get_registry
-from config_manager import DEFAULT_FALLBACK_MODELS as _CFG_FALLBACK_MODELS
+from config_manager import DEFAULT_FALLBACK_MODELS as _CFG_FALLBACK_MODELS, get_appdata_dir, get_provider_keys
 
 
 @dataclass
@@ -117,20 +118,65 @@ class ModelDiscovery:
         self._broken: set[tuple[str, str]] = set()  # (provider.value, model_name)
         # Models confirmed working via tiny test request
         self._tested: set[tuple[str, str]] = set()
+        # Persistent cache of tested/broken models (survives restarts)
+        self._cache_file = get_appdata_dir() / 'tested_models.json'
+        self._load_cache()
 
         self._lock = asyncio.Lock()
         self._http_client: httpx.AsyncClient | None = None
         self._task: asyncio.Task | None = None
+        self._warmup_task: asyncio.Task | None = None
         self._running = False
+
+    # ── persistent cache ────────────────────────────────────────────────
+
+    def _load_cache(self) -> None:
+        """Load previously tested / broken models from disk (best-effort)."""
+        try:
+            data = json.loads(self._cache_file.read_text())
+            self._tested = {tuple(t) for t in data.get("tested", [])}
+            self._broken = {tuple(t) for t in data.get("broken", [])}
+        except (OSError, ValueError, TypeError):
+            self._tested = set()
+            self._broken = set()
+
+    def _save_cache(self) -> None:
+        """Persist tested / broken models to disk (best-effort)."""
+        try:
+            data = {
+                "tested": [list(t) for t in self._tested],
+                "broken": [list(t) for t in self._broken],
+            }
+            self._cache_file.write_text(json.dumps(data))
+        except OSError:
+            pass
+
+    def get_cached_model(self, provider: ProviderName) -> str | None:
+        """Return a previously tested model for a provider — no network call."""
+        # Prefer _models (has metadata, respects _broken).
+        for m in self._models.get(provider, []):
+            key = (provider.value, m.name)
+            if key not in self._broken and key in self._tested:
+                return m.name
+        # Fallback: cache loaded from disk but _models not yet populated.
+        for prov, name in self._tested:
+            if prov == provider.value and (provider.value, name) not in self._broken:
+                return name
+        return None
 
     # ── lifecycle ────────────────────────────────────────────────────
 
     async def start(self):
-        """Run initial discovery, then refresh every refresh_interval seconds."""
+        """Run initial discovery, then refresh every refresh_interval seconds.
+
+        Models are tested once in the background and cached; subsequent
+        connections reuse the cache so chat starts streaming fast.
+        """
         await self._ensure_client()
         await self.refresh_all()
         self._running = True
         self._task = asyncio.create_task(self._refresh_loop())
+        self._warmup_task = asyncio.create_task(self._warmup_models())
 
     async def stop(self):
         self._running = False
@@ -140,9 +186,38 @@ class ModelDiscovery:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        if self._warmup_task:
+            self._warmup_task.cancel()
+            try:
+                await self._warmup_task
+            except asyncio.CancelledError:
+                pass
         if self._http_client:
             await self._http_client.aclose()
             self._http_client = None
+
+    async def _warmup_models(self):
+        """Test and cache the best model for each provider with a key.
+
+        Runs in the background at startup so the first chat does not pay
+        the model-testing cost. Best-effort: failures are ignored and
+        per-connection selection handles them.
+        """
+        keys = get_provider_keys()
+        for provider in self.registry.list_providers():
+            if not self._running:
+                break
+            key_name = provider.value + "_key"
+            api_key = keys.get(key_name)
+            if not api_key:
+                continue
+            if self.get_cached_model(provider):
+                continue
+            try:
+                await self.get_best_model(provider, api_key)
+            except Exception:
+                # Warmup is best-effort; per-connection path retries.
+                pass
 
     async def _refresh_loop(self):
         while self._running:
@@ -266,6 +341,7 @@ class ModelDiscovery:
             if api_key and await self._test_model(provider, m.name, api_key):
                 async with self._lock:
                     self._tested.add((provider.value, m.name))
+                self._save_cache()
                 return m
 
         # Fall back to top candidate untouched — caller will discover it's broken
