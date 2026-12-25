@@ -20,7 +20,7 @@ from providers.model_discovery import (
     get_model_discovery,
 )
 from providers.registry import ProviderName, ProviderConfig
-from config_manager import DEFAULT_FALLBACK_MODELS
+from config_manager import DEFAULT_FALLBACK_MODELS, get_appdata_dir
 
 
 # ─── FAKE /MODELS PAYLOADS ────────────────────────────────────────────
@@ -303,3 +303,67 @@ def test_get_model_discovery_singleton():
     d1 = get_model_discovery()
     d2 = get_model_discovery()
     assert d1 is d2
+
+
+# ─── CACHED MODEL SELECTION ────────────────────────────────────────────
+
+def test_get_cached_model_returns_tested_model():
+    """get_cached_model returns a previously tested model — no network."""
+    discovery = ModelDiscovery()
+    discovery._models[ProviderName.GROQ] = [
+        DiscoveredModel(
+            name="llama-3.1-8b-instant",
+            provider=ProviderName.GROQ,
+            context_window=4096,
+            is_free=True,
+        )
+    ]
+    discovery._tested.add(("groq", "llama-3.1-8b-instant"))
+    assert discovery.get_cached_model(ProviderName.GROQ) == "llama-3.1-8b-instant"
+
+
+def test_get_cached_model_returns_none_when_untested():
+    discovery = ModelDiscovery()
+    discovery._models[ProviderName.GROQ] = [
+        DiscoveredModel(
+            name="llama-3.1-8b-instant",
+            provider=ProviderName.GROQ,
+            context_window=4096,
+            is_free=True,
+        )
+    ]
+    # Not in _tested -> no cache hit
+    assert discovery.get_cached_model(ProviderName.GROQ) is None
+
+
+def test_get_cached_model_returns_none_when_broken():
+    discovery = ModelDiscovery()
+    discovery._models[ProviderName.GROQ] = [
+        DiscoveredModel(
+            name="llama-3.1-8b-instant",
+            provider=ProviderName.GROQ,
+            context_window=4096,
+            is_free=True,
+        )
+    ]
+    discovery._tested.add(("groq", "llama-3.1-8b-instant"))
+    discovery._broken.add(("groq", "llama-3.1-8b-instant"))
+    assert discovery.get_cached_model(ProviderName.GROQ) is None
+
+
+def test_cache_persists_across_instances(tmp_path):
+    """Tested/broken models survive re-initialisation (disk cache)."""
+    import json
+
+    cache_file = get_appdata_dir() / 'tested_models.json'
+    cache_file.write_text(json.dumps({
+        "tested": [["groq", "llama-3.1-8b-instant"]],
+        "broken": [["groq", "bad-model"]],
+    }))
+    try:
+        discovery = ModelDiscovery()
+        assert discovery.get_cached_model(ProviderName.GROQ) == "llama-3.1-8b-instant"
+        assert discovery.is_broken(ProviderName.GROQ, "bad-model") is True
+    finally:
+        cache_file.unlink(missing_ok=True)
+

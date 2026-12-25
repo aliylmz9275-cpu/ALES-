@@ -168,6 +168,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self.exempt_patterns = [re.compile(p) for p in (exempt_patterns or [
             r"^/static/",
             r"^/assets/",
+            r"^/uploads/",
             r"^/(sw\.js|manifest\.json|icon-\d+\.png)$",
             r"^/favicon\.ico$",
         ])]

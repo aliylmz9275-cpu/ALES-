@@ -360,9 +360,14 @@ class LLMRouter:
             # Pick a model that is verified to actually answer.
             model = config.default_model
             if self.discovery is not None:
-                discovered = await self.discovery.get_best_model(provider_name, api_key)
+                # Fast path: reuse a previously tested model (no network).
+                discovered = self.discovery.get_cached_model(provider_name)
+                if not discovered:
+                    # Slow path: test once in background at startup, cache it.
+                    discovered_obj = await self.discovery.get_best_model(provider_name, api_key)
+                    discovered = discovered_obj.name if discovered_obj else None
                 if discovered:
-                    model = discovered.name
+                    model = discovered
 
             capability = self._capability_for(provider_name, model)
             if not capability:

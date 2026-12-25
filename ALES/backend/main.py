@@ -69,13 +69,36 @@ import profile_manager
 import voice
 
 # Local
-from config_manager import BASE_SYSTEM, load_config, get_provider_keys
+from config_manager import (
+    BASE_SYSTEM,
+    load_config,
+    get_provider_keys,
+    get_mode,
+    list_modes,
+    get_personality,
+    set_personality,
+    list_personalities,
+    get_personality_text,
+    get_system_prompt,
+    set_system_prompt,
+    load_memory,
+    save_memory,
+    get_projects,
+    save_projects,
+    load_schedules,
+    save_schedules,
+    load_notifications,
+    append_notification,
+    save_notifications,
+    APPDATA,
+)
 from cost_tracker import (
     get_all_sessions_cost,
     get_session_cost,
     record_usage,
 )
 from hooks import create_hook_context, hooks
+import db
 from providers import get_router, initialize_router
 from providers.router import LLMRouter, RouterConfig, get_registry, test_all_connections
 from providers.model_discovery import get_model_discovery
@@ -87,10 +110,12 @@ from security.auth import (
     delete_session,
     get_conversation_history,
     get_effective_keys,
+    get_session_data,
     get_user_context,
     get_user_cwd,
     get_user_todos,
     set_user_cwd,
+    set_user_todos,
     update_session_data,
 )
 from security.middleware import (
@@ -164,11 +189,25 @@ class ConnectionState:
         self.cancel_flag = False
         self.cwd: str = ""
         self.todos: list = []
+        # Idle-timeout tracking: last event from the model stream, and whether
+        # the idle clock is paused (e.g. while waiting for a permission prompt).
+        self.last_activity: float = 0.0
+        self.idle_paused: bool = False
 
     def cleanup(self):
         """Clean up resources."""
         if self.agent_task and not self.agent_task.done():
             self.agent_task.cancel()
+
+
+def _idle_should_fire(state: "ConnectionState", idle_timeout: float = 45.0) -> bool:
+    """Return True if the idle watchdog should fire for the given connection state.
+
+    Paused while waiting for a user permission prompt — that is not a hang.
+    """
+    if state.idle_paused:
+        return False
+    return time.time() - state.last_activity > idle_timeout
 
 
 # ─── PROJECT MEMORY (ALES.md) ──────────────────────────────────────
@@ -204,6 +243,7 @@ _permission_results: dict = {}
 
 _router: LLMRouter | None = None
 _discovery = None  # ModelDiscovery, started on app startup
+_schedule_task = None  # background schedule loop task
 
 
 def _get_router() -> LLMRouter:
@@ -393,6 +433,20 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
 
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
+def memory_context() -> str:
+    """Kullanicinin kalici hafiza listenin (memory.json 'short') sistem-prompt paragrafi.
+
+    Bos ise bos string dondurur -> enjeksiyon atlanir, konusa etki etmez.
+    Bu kismi sahte degil: listedeki her satir gercekce sistem promptuna girer
+    ve modelin cevaplarini yonlendirir."""
+    mem = load_memory() or {}
+    items = mem.get("short") or []
+    lines = [f"- {m.get('text')}" for m in items if m.get("text")]
+    if not lines:
+        return ""
+    return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
+
+
 async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
@@ -430,11 +484,24 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     project_memory = get_project_memory(cwd)
     checkpoint_manager = get_checkpoint_manager()
 
+    # Personality (dost / is_ortagi / ajan): session config override, else global default
+    personality = None
+    if session_id:
+        _sdata = get_session_data(session_id) or {}
+        personality = (_sdata.get("config") or {}).get("personality")
+
+    # Custom system prompt: tek dosya (system_prompts.json), Ayarlar'dan duzenlenebilir.
+    # Degilse kodda tutulan BASE_SYSTEM kullanilir.
+    custom_prompt = get_system_prompt("lubv")
+    base_prompt = custom_prompt if custom_prompt else BASE_SYSTEM
+
     # Build system prompt with project memory and CLAUDE.md
     system_prompt = (
-        BASE_SYSTEM
+        base_prompt
+        + f"\n\n{get_personality_text(personality)}"
         + load_ales_md(cwd)
         + project_memory.get_context_for_agent()
+        + memory_context()
         + f"\n\nCurrent working directory: {cwd}"
         + f"\nDate/time: {time.strftime('%Y-%m-%d %H:%M:%S')}"
     )
@@ -638,6 +705,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             req_id = tool_call.id
                             # Use per-connection state if available, fall back to globals
                             if conn_state:
+                                # Pause the idle watchdog while we wait for the user
+                                # to answer the permission prompt — this is not a hang.
+                                conn_state.idle_paused = True
                                 conn_state.permission_requests[req_id] = asyncio.Event()
                                 conn_state.permission_results[req_id] = None
                                 try:
@@ -646,6 +716,8 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                                     conn_state.permission_results[req_id] = False
                                 allowed = conn_state.permission_results.pop(req_id, False)
                                 conn_state.permission_requests.pop(req_id, None)
+                                conn_state.idle_paused = False
+                                conn_state.last_activity = time.time()
                             else:
                                 _permission_requests[req_id] = asyncio.Event()
                                 _permission_results[req_id] = None
@@ -852,13 +924,26 @@ async def websocket_endpoint(ws: WebSocket):
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
     async def run_agent_task(user_msg: str):
-        """Run agent and send events to WebSocket."""
+        """Run agent and send events to WebSocket.
+
+        Plain chat must never hang: if the model sends nothing for 45 seconds,
+        a short Turkish error is shown. Long agent tasks that keep streaming
+        events, and waiting permission prompts, are NOT killed.
+        """
+        IDLE_TIMEOUT = 45.0
         conn_state.cancel_flag = False
-        try:
+        conn_state.last_activity = time.time()
+        conn_state.idle_paused = False
+
+        forward_task: asyncio.Task | None = None
+        watchdog_task: asyncio.Task | None = None
+
+        async def _run_and_forward():
             async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
+                conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
-                    break
+                    return
                 await ws.send_json(event)
                 if event["type"] == "response":
                     conn_state.conversation_history.append({"role": "assistant", "content": event["content"]})
@@ -866,11 +951,39 @@ async def websocket_endpoint(ws: WebSocket):
                     # Trim history
                     if len(conn_state.conversation_history) > 60:
                         conn_state.conversation_history = conn_state.conversation_history[-40:]
+
+        async def _watchdog():
+            while True:
+                await asyncio.sleep(3)
+                if _idle_should_fire(conn_state, IDLE_TIMEOUT):
+                    if forward_task and not forward_task.done():
+                        forward_task.cancel()
+                    try:
+                        await ws.send_json({"type": "error", "content": "Cevap alınamadı, lütfen tekrar deneyin."})
+                    except Exception:
+                        pass
+                    return
+
+        forward_task = asyncio.create_task(_run_and_forward())
+        watchdog_task = asyncio.create_task(_watchdog())
+
+        try:
+            await asyncio.wait([forward_task, watchdog_task], return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:
-            await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled"})
             raise
-        except (OSError, RuntimeError, ValueError) as e:
-            await ws.send_json({"type": "error", "content": f"Agent error: {e}"})
+        finally:
+            for t in (forward_task, watchdog_task):
+                if t and not t.done():
+                    t.cancel()
+
+        # Surface any error raised by the agent run.
+        if forward_task and forward_task.done() and not forward_task.cancelled():
+            exc = forward_task.exception()
+            if exc is not None:
+                if isinstance(exc, (OSError, RuntimeError, ValueError)):
+                    await ws.send_json({"type": "error", "content": f"Agent error: {exc}"})
+                else:
+                    raise exc
 
     try:
         while True:
@@ -968,8 +1081,8 @@ async def get_config(context: Annotated[UserContext, Depends(get_current_user_co
 ALLOWED_CONFIG_FIELDS = {
     # Model configuration
     "model", "models", "timeouts", "max_out",
-    # Mode configuration
-    "mode", "modes",
+    # Mode / personality configuration
+    "mode", "modes", "personality",
     # Provider API keys (these are stored per-session, not in global config)
     "groq_key", "cerebras_key", "gemini_key", "sambanova_key", "openrouter_key", "nvidia_key", "elevenlabs_key", "openai_key",
     # Council configuration
@@ -1001,6 +1114,315 @@ async def set_config(request: Request, context: Annotated[UserContext, Depends(g
         update_data["cwd"] = filtered_config["cwd"]
     update_session_data(context.session_id, update_data)
     return {"ok": True, "accepted_fields": list(filtered_config.keys())}
+
+
+# ─── MODES & PERSONALITIES ─────────────────────────────────────────
+@app.get("/api/modes")
+async def api_modes():
+    """List available routing modes (task/cheat/auto/multi/...)."""
+    return {"success": True, "modes": list_modes(), "active": get_mode()}
+
+
+@app.get("/api/personalities")
+async def api_personalities():
+    """List personalities (Dost / Is ortagi / Ajan) with active flag."""
+    return {"success": True, "personalities": list_personalities(), "active": get_personality()}
+
+
+@app.post("/api/personalities/set")
+async def api_personalities_set(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Set active personality (stored per-session via config)."""
+    data = await request.json()
+    personality = (data.get("personality") or "").strip()
+    if not personality:
+        return JSONResponse({"success": False, "error": "personality required"}, status_code=400)
+    try:
+        set_personality(personality)
+    except ValueError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    # Also mirror into the current session config so the running chat picks it up.
+    try:
+        data = get_session_data(context.session_id) or {}
+        cfg = dict(data.get("config") or {})
+        cfg["personality"] = personality
+        update_session_data(context.session_id, {"config": cfg})
+    except Exception:
+        pass
+    return {"success": True, "personality": personality}
+
+
+@app.get("/api/persona")
+async def api_persona_get():
+    """Get the custom system prompt (tek dosya: system_prompts.json)."""
+    text = get_system_prompt("lubv")
+    return {"success": True, "enabled": bool(text), "text": text, "chars": len(text)}
+
+
+@app.post("/api/persona")
+async def api_persona_set(request: Request):
+    """Save/enable/disable the custom system prompt."""
+    data = await request.json()
+    text = data.get("text")
+    enabled = data.get("enabled")
+    if text is None and enabled is None:
+        return JSONResponse({"success": False, "error": "text or enabled required"}, status_code=400)
+    try:
+        result = set_system_prompt("lubv", text=text, enabled=enabled)
+    except (OSError, ValueError) as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    return {"success": True, **result}
+
+
+# ─── HAFIZA (TASARIM.MD #3 / Hafiza ekrani): bunu unutma / unut, düzenle, hepsini sil
+# Kalici: memory.json 'short' listesi (config_manager.load_memory/save_memory).
+@app.get("/api/memory")
+async def api_memory_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kullanicinin hafiza girdilerini dondurur."""
+    return {"success": True, "items": (load_memory() or {}).get("short") or []}
+
+
+@app.post("/api/memory")
+async def api_memory_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yeni hatirlatma ekler ("bunu unutma")."""
+    data = await request.json()
+    text = (data.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    item = {"id": str(int(time.time() * 1000)), "text": text, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+    items.insert(0, item)
+    mem["short"] = items
+    save_memory(mem)
+    return {"success": True, "item": item}
+
+
+@app.put("/api/memory/{item_id}")
+async def api_memory_edit(item_id: str, request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Mevcut bir hatirlatmayı düzenler."""
+    data = await request.json()
+    text = (data.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    for m in items:
+        if str(m.get("id")) == item_id:
+            m["text"] = text
+            m["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            save_memory(mem)
+            return {"success": True, "item": m}
+    return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+
+
+@app.delete("/api/memory/all")
+async def api_memory_clear(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Tum hafiza girdilerini siler."""
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem["short"] = []
+    save_memory(mem)
+    return {"success": True, "cleared": True}
+
+
+@app.delete("/api/memory/{item_id}")
+async def api_memory_delete(item_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Tek bir hatirlatmayı siler ("unut")."""
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    kept = [m for m in items if str(m.get("id")) != item_id]
+    if len(kept) == len(items):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    mem["short"] = kept
+    save_memory(mem)
+    return {"success": True}
+
+
+# ─── PROJELER (TASARIM.MD #6 / kullanici aşama 4): liste, secim, silme
+# Proje = {id, name, cwd}; secilen projenin cwd'i oturum calisma dizini olur,
+# bu sayi run_agent o klasordaki CLAUDE.md + .ales/memory'i okur.
+@app.get("/api/projects")
+async def api_projects_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kayitli proje listesi ve etkin proje (oturum config'inden)."""
+    projects = get_projects()
+    active = None
+    try:
+        cfg = get_session_data(context.session_id) or {}
+        active = (cfg.get("config") or {}).get("active_project")
+    except Exception:
+        pass
+    return {"success": True, "projects": projects, "active": active}
+
+
+@app.post("/api/projects")
+async def api_projects_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yeni proje ekler."""
+    data = await request.json()
+    name = (data.get("name") or "").strip()
+    cwd = (data.get("cwd") or "").strip()
+    if not name:
+        return JSONResponse({"success": False, "error": "proje adi gerekli"}, status_code=400)
+    projects = list(get_projects())
+    project = {"id": str(int(time.time() * 1000)), "name": name, "cwd": cwd,
+               "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    projects.append(project)
+    save_projects(projects)
+    return {"success": True, "project": project}
+
+
+@app.post("/api/projects/active")
+async def api_projects_set_active(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Etkin projeyi secer: oturumun calisma dizini o projenin cwd'i olur."""
+    data = await request.json()
+    pid = (data.get("project_id") or "").strip()
+    projects = get_projects()
+    project = next((p for p in projects if p.get("id") == pid), None)
+    if not project:
+        return JSONResponse({"success": False, "error": "proje bulunamadi"}, status_code=404)
+    cfg = get_session_data(context.session_id) or {}
+    c = dict(cfg.get("config") or {})
+    c["active_project"] = pid
+    update_session_data(context.session_id, {"config": c})
+    set_user_cwd(context.session_id, project.get("cwd") or "")
+    return {"success": True, "active": pid, "cwd": project.get("cwd") or ""}
+
+
+@app.delete("/api/projects/{project_id}")
+async def api_projects_delete(project_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Projeyi listeden kaldirir."""
+    projects = list(get_projects())
+    kept = [p for p in projects if p.get("id") != project_id]
+    if len(kept) == len(projects):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_projects(kept)
+    return {"success": True}
+
+
+# ─── YAPILACAKLAR LISTESI (TASARIM.MD #6 / kullanici aşama 4): oturum bazli
+# todo_write aracinin ayni verisini okur; UI ve agent payisir listesi.
+@app.get("/api/todos")
+async def api_todos_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Oturumun yapilacaklar listesi."""
+    return {"success": True, "todos": get_user_todos(context.session_id) or []}
+
+
+@app.post("/api/todos")
+async def api_todos_set(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yapilacaklar listesini kaydeder (tam liste degisim)."""
+    data = await request.json()
+    todos = data.get("todos")
+    if not isinstance(todos, list):
+        return JSONResponse({"success": False, "error": "todos listesi gerekli"}, status_code=400)
+    ok = set_user_todos(context.session_id, todos)
+    return {"success": bool(ok)}
+
+
+# ─── ZAMANLAMA (SCHEDULES) / BILDIRIMLER (NOTIFICATIONS)
+# Basit loop calisma saati kutusunda bekleyen gorevler; her due olan zamanlama
+# bir bildirimi notlari dosyasina ekler ve (aktif oturum varsa) websocket'e yollar.
+@app.get("/api/schedules")
+async def api_schedules_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kayitli zamanlanmis gorev listesi."""
+    return {"success": True, "schedules": load_schedules() or []}
+
+
+@app.post("/api/schedules")
+async def api_schedules_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Zamanli gorev ekler: HH:MM gunluk calisma saati + mesaj."""
+    data = await request.json()
+    time_str = (data.get("time") or "").strip()
+    message = (data.get("message") or "").strip()
+    if not time_str or not message:
+        return JSONResponse({"success": False, "error": "time ve message gerekli"}, status_code=400)
+    try:
+        hours, minutes = time_str.split(":")
+        if not (0 <= int(hours) <= 23 and 0 <= int(minutes) <= 59):
+            raise ValueError
+    except (ValueError, AttributeError):
+        return JSONResponse({"success": False, "error": "gecersiz zaman (HH:MM)"}, status_code=400)
+    schedules = list(load_schedules() or [])
+    item = {
+        "id": str(int(time.time() * 1000)),
+        "time": f"{int(hours):02d}:{int(minutes):02d}",
+        "message": message,
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    schedules.append(item)
+    save_schedules(schedules)
+    return {"success": True, "schedule": item}
+
+
+@app.delete("/api/schedules/{schedule_id}")
+async def api_schedules_delete(schedule_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Zamanli gorevi listeden kaldirir."""
+    schedules = list(load_schedules() or [])
+    kept = [s for s in schedules if s.get("id") != schedule_id]
+    if len(kept) == len(schedules):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_schedules(kept)
+    return {"success": True}
+
+
+@app.get("/api/notifications")
+async def api_notifications_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Oturumun bildirim listesi (eskiden yeniye)."""
+    return {"success": True, "notifications": (load_notifications() or [])[::-1]}
+
+
+@app.delete("/api/notifications/{notification_id}")
+async def api_notifications_delete(notification_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Bildirim siler."""
+    notes = list(load_notifications() or [])
+    kept = [n for n in notes if n.get("id") != notification_id]
+    if len(kept) == len(notes):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    save_notifications(kept)
+    return {"success": True}
+
+
+@app.post("/api/upload-image")
+async def api_upload_image(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kullanici gorselini kaydeder ve sohbete eklemek icin URL dondurur."""
+    try:
+        form = await request.form()
+    except Exception:
+        return JSONResponse({"success": False, "error": "form verisi gerekli"}, status_code=400)
+    file = form.get("image")
+    if file is None:
+        return JSONResponse({"success": False, "error": "image alani gerekli"}, status_code=400)
+    content_type = (file.content_type or "").lower()
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+    if content_type not in allowed:
+        return JSONResponse({"success": False, "error": "sadece jpg/png/webp/gif"}, status_code=400)
+    data = await file.read()
+    if len(data) > 2 * 1024 * 1024:
+        return JSONResponse({"success": False, "error": "maksimum 2 MB"}, status_code=400)
+    name = f"{int(time.time() * 1000)}-{os.urandom(4).hex()}{allowed[content_type]}"
+    path = _UPLOAD_DIR / name
+    path.write_bytes(data)
+    return {"success": True, "url": f"/uploads/{name}", "size": len(data)}
+
+
+# Zaman dongusu: her 30 saniyede bir HH:MM uyusturan zamanlamalari check eder,
+# due olanlara bildirim ekler. Baslik aralikli calisir; websocket`te
+# aktif oturuma Bildirim olusturma olagini yok (load_notifications dosya bazlidir,
+# tum oturumlar gorusur - basit secim).
+async def _schedule_loop():
+    while True:
+        try:
+            now = time.strftime("%H:%M")
+            schedules = load_schedules() or []
+            notes = load_notifications() or []
+            for item in schedules:
+                if item.get("time") == now:
+                    already = any(
+                        n.get("title") == item.get("message") and n.get("schedule_id") == item.get("id")
+                        for n in notes
+                    )
+                    if not already:
+                        append_notification("Hatırlatma", item.get("message"), schedule_id=item.get("id"))
+        except Exception as e:
+            print(f"[SCHEDULE LOOP] hata: {e}")
+        await asyncio.sleep(30)
 
 
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────
@@ -1375,15 +1797,36 @@ if _DIST_DIR is not None:
     if _assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
-    @app.get("/")
-    async def serve_spa_root():
-        return FileResponse(str(_DIST_DIR / "index.html"))
+@app.get("/")
+async def serve_spa_root():
+    return FileResponse(str(_DIST_DIR / "index.html"))
+
+
+# Kullanici gorsel yuklemeleri (asama 6): /uploads/<dosya> olarak sunulur.
+_UPLOAD_DIR = APPDATA / "uploads"
+_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(_UPLOAD_DIR)), name="uploads")
 
 
 # ─── STARTUP ─────────────────────────────────────────────────────
 @app.on_event("startup")
 async def _ales_startup():
-    """Start model discovery on app startup."""
+    """Start model discovery and schedule loop on app startup."""
+    # Ensure database tables exist (Postgres when DATABASE_URL set, else SQLite).
+    db.init_db()
+
+    global _schedule_task
+    if _schedule_task is None or _schedule_task.done():
+        _schedule_task = asyncio.create_task(_schedule_loop())
+
+    # Restore persisted sessions so accounts and data survive restarts.
+    restored = 0
+    for info in list_persisted_sessions():
+        if restore_session(info["session_id"]):
+            restored += 1
+    if restored:
+        print(f"[SESSIONS] restored {restored} persisted session(s)")
+
     global _discovery
     if _discovery is None:
         _discovery = get_model_discovery()
