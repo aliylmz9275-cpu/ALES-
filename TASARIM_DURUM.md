@@ -8,7 +8,7 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 2. Giriş, ana ekran, yan menü.
 - [x] 3. Sohbet ekranı, yazı kutusu, izin penceresi.
 - [x] 4. Kişilik ve modlar. (kullanıcı sırası: aşama 2)
-- [ ] 5. Kalıcı veritabanı ve Hafıza ekranı. (veritabanı kısmı aşama 1'de tamamlandı; Hafıza ekranı bekliyor)
+- [x] 5. Kalıcı veritabanı ve Hafıza ekranı. (veritabanı kısmı aşama 1'de tamamlandı; Hafıza ekranı 2026-12-25 tamamlandı)
 - [ ] 6. Projeler ve yapılacaklar.
 - [ ] 7. Model yönlendirici.
 - [ ] 8. Görevler, zamanlama, derin araştırma.
@@ -71,4 +71,15 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
   - test_run_agent_fallback_on_error: "hata verdi" içeren status olayı kodda üretilmiyor, testi uygulanmamış.
   - test_multi_session_isolation: TASARIM.MD 0.11'de zaten bilinen eski hata.
 - Ne test EDILEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
-- Sıradaki (kullanıcı aşama 3 / TASARIM 5): Hafıza ekranı.
+
+**2026-12-25 — Kullanıcı aşama 3 / TASARIM 5 (Hafıza ekranı) tamamlandı**
+
+- Ne yapıldı:
+  - `ALES/backend/config_manager.py`: mevcut `load_memory()`/`save_memory()` (memory.json, 'short' listesi) yeniden kullanıldı; yeni kod yazılmadı.
+  - `ALES/backend/main.py`: `memory_context()` eklendi — hafıza girdileri `run_agent`'in sistem promptuna "KULLANICI HAFIZASI" paragrafı olarak eklenir (gerçek enjeksiyon, cevapları etkiler); kalıcı `memory.json` üzerinden CRUD endpointleri: GET/POST/PUT `/api/memory`(+`/{item_id}`), DELETE `/api/memory/{item_id}`, DELETE `/api/memory/all` (tümünü sil). Tümü auth gerektirir (`get_current_user_context`).
+  - `ALES/frontend/src/App.jsx`: Yan menüye "Hafıza" girişi; yeni `MemoryModal`: hatırlatma listeleme, "bunu unutma" ekleme, düzenle, tekil sil, "Tümünü sil"; toast bildirimleri.
+  - `ALES/backend/tests/test_memory.py` (yeni dosya): 10 test (boş başlangıç, auth zorunluluğu, boş-metin reddi, ekle/listele, düzenle, düzenle 404, sil, sil 404, hepsini sil).
+- Ne test edildi: `tests/test_memory.py`: 10 geçti; `/tmp/stage3_smoke.py`: CRUD işlemleri + `run_agent` sistem promptuna hafıza enjeksiyonu ve temizlendiğinde kalkışı — tamamı geçti; `npm run build` başarılı.
+- Kalan hatalar (hiçbiri bu aşamadan kaynaklı değil): test_register_short_code_rejected, test_run_agent_fallback_on_error, test_multi_session_isolation (önceden bilinen).
+- Ne test EDİLEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
+- Sıradaki: 6. Projeler ve yapılacaklar (kullanıcı aşama 4).

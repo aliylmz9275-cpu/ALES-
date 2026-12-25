@@ -81,6 +81,8 @@ from config_manager import (
     get_personality_text,
     get_system_prompt,
     set_system_prompt,
+    load_memory,
+    save_memory,
 )
 from cost_tracker import (
     get_all_sessions_cost,
@@ -421,6 +423,20 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
 
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
+def memory_context() -> str:
+    """Kullanicinin kalici hafiza listenin (memory.json 'short') sistem-prompt paragrafi.
+
+    Bos ise bos string dondurur -> enjeksiyon atlanir, konusa etki etmez.
+    Bu kismi sahte degil: listedeki her satir gercekce sistem promptuna girer
+    ve modelin cevaplarini yonlendirir."""
+    mem = load_memory() or {}
+    items = mem.get("short") or []
+    lines = [f"- {m.get('text')}" for m in items if m.get("text")]
+    if not lines:
+        return ""
+    return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
+
+
 async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
@@ -475,6 +491,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         + f"\n\n{get_personality_text(personality)}"
         + load_ales_md(cwd)
         + project_memory.get_context_for_agent()
+        + memory_context()
         + f"\n\nCurrent working directory: {cwd}"
         + f"\nDate/time: {time.strftime('%Y-%m-%d %H:%M:%S')}"
     )
@@ -1144,6 +1161,70 @@ async def api_persona_set(request: Request):
     except (OSError, ValueError) as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
     return {"success": True, **result}
+
+
+# ─── HAFIZA (TASARIM.MD #3 / Hafiza ekrani): bunu unutma / unut, düzenle, hepsini sil
+# Kalici: memory.json 'short' listesi (config_manager.load_memory/save_memory).
+@app.get("/api/memory")
+async def api_memory_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kullanicinin hafiza girdilerini dondurur."""
+    return {"success": True, "items": (load_memory() or {}).get("short") or []}
+
+
+@app.post("/api/memory")
+async def api_memory_add(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Yeni hatirlatma ekler ("bunu unutma")."""
+    data = await request.json()
+    text = (data.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    item = {"id": str(int(time.time() * 1000)), "text": text, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+    items.insert(0, item)
+    mem["short"] = items
+    save_memory(mem)
+    return {"success": True, "item": item}
+
+
+@app.put("/api/memory/{item_id}")
+async def api_memory_edit(item_id: str, request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Mevcut bir hatirlatmayı düzenler."""
+    data = await request.json()
+    text = (data.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    for m in items:
+        if str(m.get("id")) == item_id:
+            m["text"] = text
+            m["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            save_memory(mem)
+            return {"success": True, "item": m}
+    return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+
+
+@app.delete("/api/memory/all")
+async def api_memory_clear(context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Tum hafiza girdilerini siler."""
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem["short"] = []
+    save_memory(mem)
+    return {"success": True, "cleared": True}
+
+
+@app.delete("/api/memory/{item_id}")
+async def api_memory_delete(item_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Tek bir hatirlatmayı siler ("unut")."""
+    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    items = list(mem.get("short") or [])
+    kept = [m for m in items if str(m.get("id")) != item_id]
+    if len(kept) == len(items):
+        return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
+    mem["short"] = kept
+    save_memory(mem)
+    return {"success": True}
 
 
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────

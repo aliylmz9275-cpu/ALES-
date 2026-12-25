@@ -453,6 +453,147 @@ function SettingsModal({ accessCode, onClose }) {
   )
 }
 
+// ─── HAFIZA MODAL (TASARIM.MD #3): listele, düzenle, sil, hepsini sil, bunu unutma
+function MemoryModal({ onClose }) {
+  const [items, setItems] = useState([])
+  const [text, setText] = useState('')
+  const [editingId, setEditingId] = useState(null)
+  const [editText, setEditText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    let ignored = false
+    authFetch(`${API_URL}/api/memory`)
+      .then(async r => {
+        const d = await r.json()
+        if (r.ok && Array.isArray(d.items)) setItems(d.items)
+        else setToast({ message: d.error || 'Hafıza yüklenemedi.', type: 'error' })
+      })
+      .catch(() => setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }))
+    return () => { ignored = true }
+  }, [])
+
+  const addItem = async (e) => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/memory`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: t }),
+      })
+      const d = await r.json()
+      if (r.ok && d.success) {
+        setItems([d.item, ...items])
+        setText('')
+      } else {
+        setToast({ message: d.error || 'Eklenemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const saveEdit = async (id) => {
+    const t = editText.trim()
+    if (!t) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/memory/${encodeURIComponent(id)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: t }),
+      })
+      const d = await r.json()
+      if (r.ok && d.success) {
+        setItems(items.map(i => (i.id === id ? d.item : i)))
+        setEditingId(null)
+      } else {
+        setToast({ message: d.error || 'Kaydedilemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const delItem = async (id) => {
+    if (!window.confirm('Bu hatırlatma silinsin mi?')) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/memory/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      const d = await r.json()
+      if (r.ok && d.success) setItems(items.filter(i => i.id !== id))
+      else setToast({ message: d.error || 'Silinemedi.', type: 'error' })
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  const clearAll = async () => {
+    if (!window.confirm('Tüm hafıza silinsin mi? Geri alınamaz.')) return
+    setSaving(true)
+    try {
+      const r = await authFetch(`${API_URL}/api/memory/all`, { method: 'DELETE' })
+      const d = await r.json()
+      if (r.ok && d.success) setItems([])
+      else setToast({ message: d.error || 'Temizlenemedi.', type: 'error' })
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setSaving(false) }
+  }
+
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">Hafıza</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Hatırlatmalar</div>
+          {items.length === 0 ? (
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+              Henüz hatırlatma yok. Aşağıdan "Bunu unutma" ekleyebilirsin.
+            </div>
+          ) : (
+            items.map(item => {
+              const editing = editingId === item.id
+              return (
+                <div key={item.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
+                  {editing ? (
+                    <>
+                      <input className="sd-input" autoFocus value={editText} onChange={e => setEditText(e.target.value)} />
+                      <button className="sd-btn sd-btn-primary" style={{ minHeight: 36, padding: '0 12px', fontSize: 'var(--text-xs)' }} onClick={() => saveEdit(item.id)}>Kaydet</button>
+                      <button className="sd-btn sd-btn-ghost" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => setEditingId(null)}>İptal</button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="sd-settings-item-lead" title={item.text || ''}>{item.text || ''}</span>
+                      <div className="sd-settings-spacer" />
+                      <span className="sd-settings-item-value">{item.time || ''}</span>
+                      <button className="sd-btn sd-btn-ghost" style={{ minHeight: 36, padding: '0 8px', fontSize: 'var(--text-xs)' }} onClick={() => { setEditingId(item.id); setEditText(item.text || '') }}>Düzenle</button>
+                      <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => delItem(item.id)}>Sil</button>
+                    </>
+                  )}
+                </div>
+              )
+            })
+          )}
+        </div>
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Yeni hatırlatma</div>
+          <form onSubmit={addItem} style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <input className="sd-input" placeholder="Örn. anahtarımı evde sola koydum" value={text} onChange={e => setText(e.target.value)} />
+            <button className="sd-btn sd-btn-primary" disabled={saving || !text.trim()} style={{ minHeight: 44 }}>{saving ? 'Ekleniyor…' : 'Bunu unutma'}</button>
+          </form>
+          <button className="sd-btn sd-btn-danger" style={{ width: '100%', marginTop: 8 }} disabled={saving || items.length === 0} onClick={clearAll}>Tümünü sil</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── MAIN APP ────────────────────────────────────────────────────
 export default function App() {
   const [authChecking, setAuthChecking] = useState(true)
@@ -469,6 +610,7 @@ export default function App() {
     { id: 'is_ortagi', label: 'Is ortagi', description: 'Net, adim adim dusunur' },
     { id: 'ajan', label: 'Ajan', description: 'Eylem odakli, aracı calistirir' },
   ])
+  const [memoryOpen, setMemoryOpen] = useState(false)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -521,6 +663,12 @@ export default function App() {
           setPersonalities(d.personalities)
           if (d.active) setMode(d.active)
         }
+      })
+      .catch(() => {})
+    authFetch(`${API_URL}/api/memory`)
+      .then(async r => {
+        const d = await r.json()
+        if (r.ok && Array.isArray(d.items)) setMemoryItems(d.items)
       })
       .catch(() => {})
     return () => { ignored = true }
@@ -757,12 +905,18 @@ export default function App() {
               </button>
             </div>
           ))}
+          <div className="sd-drawer-divider" />
+          <div className="sd-drawer-section-title">Hafıza</div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setMemoryOpen(true) }}>
+            <Icon name="list" size={18} /> Hafıza
+          </div>
         </div>
       </div>
 
       {drawerOpen && <div className="sd-drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
       {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} />}
+      {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
 
       {/* Main: header fixed, messages scroll */}
       <header className="sd-topbar">
