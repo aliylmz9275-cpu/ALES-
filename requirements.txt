@@ -16,3 +16,4 @@ wheel
 reportlab>=5.0.0
 markdown>=3.0.0
 edge-tts>=7.3.1
+pg8000>=1.31.0

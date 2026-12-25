@@ -76,6 +76,7 @@ from cost_tracker import (
     record_usage,
 )
 from hooks import create_hook_context, hooks
+import db
 from providers import get_router, initialize_router
 from providers.router import LLMRouter, RouterConfig, get_registry, test_all_connections
 from providers.model_discovery import get_model_discovery
@@ -1444,6 +1445,17 @@ if _DIST_DIR is not None:
 @app.on_event("startup")
 async def _ales_startup():
     """Start model discovery on app startup."""
+    # Ensure database tables exist (Postgres when DATABASE_URL set, else SQLite).
+    db.init_db()
+
+    # Restore persisted sessions so accounts and data survive restarts.
+    restored = 0
+    for info in list_persisted_sessions():
+        if restore_session(info["session_id"]):
+            restored += 1
+    if restored:
+        print(f"[SESSIONS] restored {restored} persisted session(s)")
+
     global _discovery
     if _discovery is None:
         _discovery = get_model_discovery()

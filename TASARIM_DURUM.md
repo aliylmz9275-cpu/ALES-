@@ -38,4 +38,21 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - Ne test edildi: `npm run build` başarılı. Backend pytest (Python 3.12 .venv): 135 geçti, tek kalan hata bilinen `test_multi_session_isolation` (TASARIM.MD 0.11). Playwright mobil layout ölçümleri geçti.
 - Ne test EDİLEMEDI: screenshot resimlerinin incelenmesi (API 503 döndü, resim dosyaları açılmadı); Termux/chromium ortam sınırı devam ediyor.
 - Sıradaki: Aşama 4 (Kişilik ve modlar).
-- Sıradaki: Aşama 3 (Sohbet ekranı, yazı kutusu, izin penceresi).
+
+## Sunucu katmani: Postgres (DATABASE_URL) / SQLite (user order stage 1)
+
+**2026-12-25 — Sunucu katmani: Postgres calismasi tamamlandi**
+- Ne yapildi:
+  - Yeni `ALES/backend/db.py`: DATABASE_URL tanimliysa pg8000 ile Postgres, degilse SQLite. Tum SQL `%s` placeholder ile yazilir, SQLite icin `?` ya cevrilecek; satirlar dict dondurulur. `get_connection()`, `fetchall()`, `fetchone()`, `execute()`, `init_db()`.
+  - `ALES/backend/profile_manager.py`: db.py'ya gecirildi; profiller (hesaplar + sifrelenmis API anahtarlari) Postgres'te veya SQLite'da saklanir, restartlarda korunur.
+  - `ALES/backend/session_store.py`: oturum durumu Postgres (`sessions` tablosu) veya JSON dosyasinda saklanir; save/load/restore/delete/list/cleanup ik dialect'te de calisir.
+  - `ALES/backend/main.py`: baslangicta `db.init_db()` calistirilir ve kayitli oturumlar geri yuklenir (`restore_session`), bu sayede hesap ve sohbet verisi restartta kalir.
+  - `requirements.txt`: `pg8000` eklendi (Postgres icin).
+- Ne test edildi:
+  - `tests/test_profile.py`: 14 gecti (CRUD, sifreleme, migration, eslesme).
+  - `tests/test_auth.py`: tumu gecti (onceki "no such table: profiles" hatalari duzeltildi — `get_connection()` simdi her acis'da tabloyu olusturuyor).
+  - `tests/test_cloud_gate.py`: 4 gecti.
+  - session_store SQLite save/load/restore/listele/sil round-trip dogrulanadi.
+  - Tum moduller import hatasi yok.
+- Ne test EDILEMEDI: Postgres calisma ortami — bu Termux'ta Postgres sunucu yok (DATABASE_URL set edilip pg8000 kuruldugunda kod yolu dogru, fakat calisma sunucu ile dogrulanamadi).
+- Sıradaki (user order stage 2): Kişilik ve modlar.
