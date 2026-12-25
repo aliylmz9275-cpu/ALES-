@@ -638,6 +638,70 @@ def set_mode(mode: str) -> str:
     return mode
 
 
+# ════════════════════════════════════════════════════════════════════
+# KISILLIKLER (TASARIM.MD #2): Dost / Is ortagi / Ajan.
+# Secilen kisilik, sohbetin sistem promptuna satir satir eklenir; Ali'nin
+# sohbet tarzina gore "samimi / net / eylem odakli" konusur.
+# ════════════════════════════════════════════════════════════════════
+DEFAULT_PERSONALITY = "dost"
+DEFAULT_PERSONALITIES = {
+    "dost": {
+        "label": "Dost",
+        "description": "Samimi, rahat Turkce. Ali'nin tarzina yakin konusur, destekleyici.",
+        "system_addition": (
+            "KISILLIK — DOST: Samimi, sicak ve rahat Turkce konus. Ali nasil yaziyorsa size yakin davranir. "
+            "Duruşun dostcanadir; yasak veya zararlı istekler haricinde kaba veya resmi degilsin."
+        ),
+    },
+    "is_ortagi": {
+        "label": "Is ortagi",
+        "description": "Net ve adim adim dusunur. Fikri artı/eksi/risk/ilk adim ile degerlendirir.",
+        "system_addition": (
+            "KISILLIK — IS ORTAGI: Net, meslek tasarruflu ve adim adim dusunen bir is ortagisiniz gibi konusur. "
+            "Fikirleri degerlendirirken artı, eksi, risk ve ilk adim aciklar; gereksiz cevap dagitmaz."
+        ),
+    },
+    "ajan": {
+        "label": "Ajan",
+        "description": "Eylem odakli. Aciklamaya gecmeden once aracı calistirir; gorevi adim adim tamamlar ve raporlar.",
+        "system_addition": (
+            "KISILLIK — AJAN: Eylem odakli bir ajansiniz gibi davranir. Nasil yapilacagini uzun aciklamak yerine "
+            "mumkunse direkt aracı cagirir ve gorevi bitirir; sonrasi kisa ve net raporlar."
+        ),
+    },
+}
+
+
+def get_personality() -> str:
+    """Aktif kisilik (config.json['personality']). Gecersizse DEFAULT_PERSONALITY."""
+    p = (load_config().get("personality") or DEFAULT_PERSONALITY).lower()
+    return p if p in DEFAULT_PERSONALITIES else DEFAULT_PERSONALITY
+
+
+def set_personality(personality: str) -> str:
+    """Aktif kisiliği degistir ve config.json'a yaz. Gecersiz deger -> ValueError."""
+    personality = (personality or "").lower()
+    if personality not in DEFAULT_PERSONALITIES:
+        raise ValueError(f"Bilinmeyen kisilik: {personality}. Gecerli: {list(DEFAULT_PERSONALITIES)}")
+    cfg = load_config()
+    cfg["personality"] = personality
+    save_config(cfg)
+    return personality
+
+
+def list_personalities() -> list:
+    """UI icin kisilik listesi (id, label, aciklama, aktif mi)."""
+    active = get_personality()
+    return [{"id": k, "label": v["label"], "description": v["description"], "active": k == active}
+            for k, v in DEFAULT_PERSONALITIES.items()]
+
+
+def get_personality_text(personality: str | None = None) -> str:
+    """Secili kisilik icin sistem prompt eklenmesi (birakbilmem icin Turkce)."""
+    p = personality or get_personality()
+    return DEFAULT_PERSONALITIES.get(p, DEFAULT_PERSONALITIES[DEFAULT_PERSONALITY])["system_addition"]
+
+
 def list_modes() -> list:
     """UI icin mod listesi (id, label, aciklama, aktif mi)."""
     active = get_mode()

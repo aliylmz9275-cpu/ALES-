@@ -178,6 +178,10 @@ function SettingsModal({ accessCode, onClose }) {
   const [currentModel, setCurrentModel] = useState('Otomatik')
   const [testResults, setTestResults] = useState([])
   const [testing, setTesting] = useState(false)
+  const [personaText, setPersonaText] = useState('')
+  const [personaEnabled, setPersonaEnabled] = useState(false)
+  const [personaChars, setPersonaChars] = useState(0)
+  const [personaSaving, setPersonaSaving] = useState(false)
 
   useEffect(() => {
     if (theme === 'dark') document.documentElement.classList.add('theme-dark')
@@ -213,6 +217,19 @@ function SettingsModal({ accessCode, onClose }) {
         // Show the first provider's current model, or 'Otomatik'
         const first = Object.values(mdata.current)[0]
         setCurrentModel(first || 'Otomatik')
+      }
+    } catch {}
+
+    // Load custom system prompt (kisiilik / sistem istedi)
+    try {
+      const pres = await authFetch(`${API_URL}/api/persona`, {
+        method: 'GET', headers: { 'Content-Type': 'application/json' }
+      })
+      const pd = await pres.json()
+      if (pres.ok && pd.success) {
+        setPersonaText(pd.text || '')
+        setPersonaEnabled(!!pd.enabled)
+        setPersonaChars(pd.chars || 0)
       }
     } catch {}
     finally { setLoading(false) }
@@ -261,6 +278,24 @@ function SettingsModal({ accessCode, onClose }) {
     finally { setSaving(false) }
   }
 
+  const handlePersonaSave = async () => {
+    setPersonaSaving(true)
+    try {
+      const res = await authFetch(`${API_URL}/api/persona`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: personaText, enabled: personaEnabled })
+      })
+      const d = await res.json()
+      if (res.ok && d.success) {
+        setPersonaChars(d.chars || 0)
+        setToast({ message: 'Sistem istedi kaydedildi.', type: 'success' })
+      } else {
+        setToast({ message: d.error || 'Kaydetme başarısız.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya baglanilamadi.', type: 'error' }) }
+    finally { setPersonaSaving(false) }
+  }
+
   const handleDeleteProfile = async () => {
     if (!window.confirm('Profili silmek istediğinize emin misiniz? Bu işlem geri alınamaz.')) return
     try {
@@ -305,6 +340,35 @@ function SettingsModal({ accessCode, onClose }) {
             <div className="sd-settings-item-lead">Model</div>
             <div className="sd-settings-item-value">{currentModel}</div>
           </div>
+        </div>
+
+        {/* Kişilik / sistem isteği (tek dosya: system_prompts.json) */}
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">Kişilik ve sistem isteği</div>
+          <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-muted)' }}>
+            ALES’in her sohbetteki başlangıç sessi ve kıvrımı. Boş bırakılırsa varsayılan kullanılır.
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <input type="checkbox" checked={personaEnabled}
+              onChange={e => setPersonaEnabled(e.target.checked)} />
+            <label style={{ cursor: 'pointer', margin: 0 }}>Özel sistem isteğini etkinleştir</label>
+          </div>
+          <textarea
+            className="sd-input"
+            placeholder="Sistem isteği (ALES’in kime davranacağını söyler)…"
+            value={personaText}
+            onChange={e => setPersonaText(e.target.value)}
+            rows={4}
+            style={{ marginTop: 8, minHeight: 90, fontSize: 13 }}
+            disabled={personaSaving}
+          />
+          <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+            {personaChars} karakter
+          </div>
+          <button className="sd-btn sd-btn-primary" onClick={handlePersonaSave} disabled={personaSaving}
+            style={{ marginTop: 10, padding: '10px 20px', width: '100%' }}>
+            {personaSaving ? 'Kaydediliyor…' : 'Sistem isteğini kaydet'}
+          </button>
         </div>
 
         {/* Connection test section */}
@@ -399,6 +463,12 @@ export default function App() {
   const [connected, setConnected] = useState(false)
   const [thinking, setThinking] = useState(false)
   const [lastError, setLastError] = useState(null)
+  const [mode, setMode] = useState('dost')
+  const [personalities, setPersonalities] = useState([
+    { id: 'dost', label: 'Dost', description: 'Samimi, rahat konusur' },
+    { id: 'is_ortagi', label: 'Is ortagi', description: 'Net, adim adim dusunur' },
+    { id: 'ajan', label: 'Ajan', description: 'Eylem odakli, aracı calistirir' },
+  ])
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -440,6 +510,21 @@ export default function App() {
       .catch(() => {})
       .finally(() => setAuthChecking(false))
   }, [])
+
+  useEffect(() => {
+    if (!authUser) return
+    let ignored = false
+    authFetch(`${API_URL}/api/personalities`)
+      .then(async r => {
+        const d = await r.json()
+        if (r.ok && d.personalities) {
+          setPersonalities(d.personalities)
+          if (d.active) setMode(d.active)
+        }
+      })
+      .catch(() => {})
+    return () => { ignored = true }
+  }, [authUser])
 
   // Scroll management: auto-scroll only when user is at bottom AND not manually scrolling
   const scrollToBottom = useCallback(() => {
@@ -577,6 +662,20 @@ export default function App() {
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
+  }
+
+  const handleModeChange = async (value) => {
+    setMode(value)
+    try {
+      const res = await authFetch(`${API_URL}/api/personalities/set`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personality: value })
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        setToast({ message: d.error || 'Mod degistirilemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya baglanilamadi.', type: 'error' }) }
   }
 
   const createNewChat = () => {
@@ -718,6 +817,16 @@ export default function App() {
 
         <div className="sd-composer-wrap">
           <div className="sd-composer-box">
+            <div className="sd-composer-row">
+              <label className="sd-composer-label" style={{ cursor: 'default' }}>Mod</label>
+              <select className="sd-composer-select" value={mode} onChange={e => handleModeChange(e.target.value)}
+                disabled={!connected}>
+                {personalities.map(p => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </select>
+              <span className="sd-composer-model">· Model: {currentModel}</span>
+            </div>
             <textarea
               className="sd-composer-input"
               value={input}

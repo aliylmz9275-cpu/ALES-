@@ -69,7 +69,19 @@ import profile_manager
 import voice
 
 # Local
-from config_manager import BASE_SYSTEM, load_config, get_provider_keys
+from config_manager import (
+    BASE_SYSTEM,
+    load_config,
+    get_provider_keys,
+    get_mode,
+    list_modes,
+    get_personality,
+    set_personality,
+    list_personalities,
+    get_personality_text,
+    get_system_prompt,
+    set_system_prompt,
+)
 from cost_tracker import (
     get_all_sessions_cost,
     get_session_cost,
@@ -88,6 +100,7 @@ from security.auth import (
     delete_session,
     get_conversation_history,
     get_effective_keys,
+    get_session_data,
     get_user_context,
     get_user_cwd,
     get_user_todos,
@@ -445,9 +458,21 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     project_memory = get_project_memory(cwd)
     checkpoint_manager = get_checkpoint_manager()
 
+    # Personality (dost / is_ortagi / ajan): session config override, else global default
+    personality = None
+    if session_id:
+        _sdata = get_session_data(session_id) or {}
+        personality = (_sdata.get("config") or {}).get("personality")
+
+    # Custom system prompt: tek dosya (system_prompts.json), Ayarlar'dan duzenlenebilir.
+    # Degilse kodda tutulan BASE_SYSTEM kullanilir.
+    custom_prompt = get_system_prompt("lubv")
+    base_prompt = custom_prompt if custom_prompt else BASE_SYSTEM
+
     # Build system prompt with project memory and CLAUDE.md
     system_prompt = (
-        BASE_SYSTEM
+        base_prompt
+        + f"\n\n{get_personality_text(personality)}"
         + load_ales_md(cwd)
         + project_memory.get_context_for_agent()
         + f"\n\nCurrent working directory: {cwd}"
@@ -1029,8 +1054,8 @@ async def get_config(context: Annotated[UserContext, Depends(get_current_user_co
 ALLOWED_CONFIG_FIELDS = {
     # Model configuration
     "model", "models", "timeouts", "max_out",
-    # Mode configuration
-    "mode", "modes",
+    # Mode / personality configuration
+    "mode", "modes", "personality",
     # Provider API keys (these are stored per-session, not in global config)
     "groq_key", "cerebras_key", "gemini_key", "sambanova_key", "openrouter_key", "nvidia_key", "elevenlabs_key", "openai_key",
     # Council configuration
@@ -1062,6 +1087,63 @@ async def set_config(request: Request, context: Annotated[UserContext, Depends(g
         update_data["cwd"] = filtered_config["cwd"]
     update_session_data(context.session_id, update_data)
     return {"ok": True, "accepted_fields": list(filtered_config.keys())}
+
+
+# ─── MODES & PERSONALITIES ─────────────────────────────────────────
+@app.get("/api/modes")
+async def api_modes():
+    """List available routing modes (task/cheat/auto/multi/...)."""
+    return {"success": True, "modes": list_modes(), "active": get_mode()}
+
+
+@app.get("/api/personalities")
+async def api_personalities():
+    """List personalities (Dost / Is ortagi / Ajan) with active flag."""
+    return {"success": True, "personalities": list_personalities(), "active": get_personality()}
+
+
+@app.post("/api/personalities/set")
+async def api_personalities_set(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Set active personality (stored per-session via config)."""
+    data = await request.json()
+    personality = (data.get("personality") or "").strip()
+    if not personality:
+        return JSONResponse({"success": False, "error": "personality required"}, status_code=400)
+    try:
+        set_personality(personality)
+    except ValueError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    # Also mirror into the current session config so the running chat picks it up.
+    try:
+        data = get_session_data(context.session_id) or {}
+        cfg = dict(data.get("config") or {})
+        cfg["personality"] = personality
+        update_session_data(context.session_id, {"config": cfg})
+    except Exception:
+        pass
+    return {"success": True, "personality": personality}
+
+
+@app.get("/api/persona")
+async def api_persona_get():
+    """Get the custom system prompt (tek dosya: system_prompts.json)."""
+    text = get_system_prompt("lubv")
+    return {"success": True, "enabled": bool(text), "text": text, "chars": len(text)}
+
+
+@app.post("/api/persona")
+async def api_persona_set(request: Request):
+    """Save/enable/disable the custom system prompt."""
+    data = await request.json()
+    text = data.get("text")
+    enabled = data.get("enabled")
+    if text is None and enabled is None:
+        return JSONResponse({"success": False, "error": "text or enabled required"}, status_code=400)
+    try:
+        result = set_system_prompt("lubv", text=text, enabled=enabled)
+    except (OSError, ValueError) as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    return {"success": True, **result}
 
 
 # ─── COST TRACKING ENDPOINTS ───────────────────────────────────────

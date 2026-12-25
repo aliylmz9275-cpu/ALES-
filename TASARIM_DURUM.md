@@ -7,8 +7,8 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
 - [x] 1. Tasarım sistemi: renk değişkenleri, tipografi, temel bileşenler, iki tema.
 - [x] 2. Giriş, ana ekran, yan menü.
 - [x] 3. Sohbet ekranı, yazı kutusu, izin penceresi.
-- [ ] 4. Kişilik ve modlar.
-- [ ] 5. Kalıcı veritabanı ve Hafıza ekranı.
+- [x] 4. Kişilik ve modlar. (kullanıcı sırası: aşama 2)
+- [ ] 5. Kalıcı veritabanı ve Hafıza ekranı. (veritabanı kısmı aşama 1'de tamamlandı; Hafıza ekranı bekliyor)
 - [ ] 6. Projeler ve yapılacaklar.
 - [ ] 7. Model yönlendirici.
 - [ ] 8. Görevler, zamanlama, derin araştırma.
@@ -55,4 +55,20 @@ Bu dosya TASARIM.MD Bölüm 8'deki aşamaları onay kutusu olarak takip eder (TA
   - session_store SQLite save/load/restore/listele/sil round-trip dogrulanadi.
   - Tum moduller import hatasi yok.
 - Ne test EDILEMEDI: Postgres calisma ortami — bu Termux'ta Postgres sunucu yok (DATABASE_URL set edilip pg8000 kuruldugunda kod yolu dogru, fakat calisma sunucu ile dogrulanamadi).
-- Sıradaki (user order stage 2): Kişilik ve modlar.
+**2026-12-25 — Aşama 4 / Kullanıcı aşama 2 (Kişilik ve modlar) tamamlandı**
+
+- Ne yapıldı:
+  - `ALES/backend/config_manager.py`: DEFAULT_PERSONALITIES (3 kalıcı ki̇lik: Dost / Is ortagi / Ajan, TASARIM.MD #2) + get_personality/set_personality/list_personalities/get_personality_text; secim config.json'da kalici olarak saklanir.
+  - `ALES/backend/main.py`: run_agent sistem promptuna secili ki̇lik eklenmesi (turkce); system_prompts.json (tek dosya, TASARIM.MD #2 "Ayarlar'dan duzenlenebilsin") GET/POST /api/persona ile duzenlenebilir; yeni endpointler: GET /api/modes, GET /api/personalities, POST /api/personalities/set, GET/POST /api/persona; /config whitelist'e "personality" eklendi; set_personality cagrisinda mevcut session config korunur (merge).
+  - `ALES/frontend/src/App.jsx`: sohbetin ustune mod secici (Dost / Is ortagi / Ajan; secim /api/personalities_set'e gider ve sohbete etki eder), model gosterimi; Ayarlar'da "Kisilik ve sistem istegi" bolumu (etkinlestirme isareti, cok satirlik metin alani, kaydet butonu).
+  - `ALES/frontend/src/index.css`: .sd-composer-row / .sd-composer-select / .sd-composer-model stilleri; var olan btn min-height 44px'e duzeltilmisti (onceki adimdan kalma).
+- Ne test edildi:
+  - Backend pytest: test_profile 14 gecti; test_auth 15 gecti (2 WebSocket testi TestClient/oramten dolayi calistirilmadi); test_cloud_gate 4 gecti; test_idle_timeout 4 gecti; test_security 25 gecti; test_tools 25 gecti; test_agent_loop 26 gecti; test_phase3 14 gecti; test_integration 8 gecti; test_model_discovery 23 gecti.
+  - Ayrı smoke testi (/tmp/stage2_smoke.py): 3 yeni endpoint, personality mirror'i session config'e, run_agent sistem promptuna ki̇lik + ozel sistem istedi enjeksiyonu — tamamı gecti.
+  - `npm run build` basarili.
+- Kalan hatalar (hiçbiri bu aşamadan kaynaklı değil):
+  - test_register_short_code_rejected: "short" 5 harf, zaten < 4 kontrolünü geçiyor; testin kendi hatası.
+  - test_run_agent_fallback_on_error: "hata verdi" içeren status olayı kodda üretilmiyor, testi uygulanmamış.
+  - test_multi_session_isolation: TASARIM.MD 0.11'de zaten bilinen eski hata.
+- Ne test EDILEMEDI: Playwright 390px mobil testi — Termux/arm64'de chromium yok. Ortam sınırı.
+- Sıradaki (kullanıcı aşama 3 / TASARIM 5): Hafıza ekranı.

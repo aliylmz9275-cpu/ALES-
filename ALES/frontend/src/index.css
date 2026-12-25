@@ -314,12 +314,41 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
 }
 .sd-composer-input:focus { border-color: var(--accent); }
 .sd-composer-box .sd-btn-primary {
-  min-height: 44;
-  min-width: 44;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.sd-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.sd-composer-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.sd-composer-select {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sd-composer-select:disabled { opacity: 0.55; cursor: not-allowed; }
+.sd-composer-model {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.3px;
 }
 
 /* ── Drawer (mobile overlay, left) ── */
