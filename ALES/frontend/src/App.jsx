@@ -174,6 +174,8 @@ function SettingsModal({ accessCode, onClose }) {
     { id: 'openai', name: 'OpenAI', key: 'openai_key', placeholder: 'sk-...' },
   ])
   const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
+  const keysRef = useRef(keys)
+  keysRef.current = keys
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [currentModel, setCurrentModel] = useState('Otomatik')
   const [testResults, setTestResults] = useState([])
@@ -188,37 +190,14 @@ function SettingsModal({ accessCode, onClose }) {
     else document.documentElement.classList.remove('theme-dark')
   }, [theme])
 
-  useEffect(() => {
-    loadKeys()
-  }, [])
-
-  // Gorunce modeli: baslangicta ve her durumda tanimli olmali.
-  useEffect(() => {
-    let ignored = false
-    const loadCurrentModel = async () => {
-      try {
-        const mres = await authFetch(`${API_URL}/api/models/current`, {
-          method: 'GET', headers: { 'Content-Type': 'application/json' }
-        })
-        const mdata = await mres.json()
-        if (!ignored && mres.ok && mdata.success && mdata.current) {
-          const first = Object.values(mdata.current)[0]
-          setCurrentModel(first || 'Otomatik')
-        }
-      } catch { if (!ignored) setCurrentModel('Otomatik') }
-    }
-    loadCurrentModel()
-    return () => { ignored = true }
-  }, [])
-
-  const loadKeys = async () => {
+  const loadKeys = useCallback(async () => {
     try {
       const res = await authFetch(`${API_URL}/api/profile/me`, {
         method: 'GET', headers: { 'Content-Type': 'application/json' }
       })
       const data = await res.json()
       if (res.ok && data.success && data.keys) {
-        const next = { ...keys }
+        const next = { ...keysRef.current }
         Object.keys(next).forEach(k => {
           if (data.keys[k] !== undefined) next[k] = data.keys[k] || ''
         })
@@ -240,7 +219,30 @@ function SettingsModal({ accessCode, onClose }) {
       }
     } catch {}
     finally { setLoading(false) }
-  }
+  }, [])
+
+  useEffect(() => {
+    loadKeys()
+  }, [loadKeys])
+
+  // Gorunce modeli: baslangicta ve her durumda tanimli olmali.
+  useEffect(() => {
+    let ignored = false
+    const loadCurrentModel = async () => {
+      try {
+        const mres = await authFetch(`${API_URL}/api/models/current`, {
+          method: 'GET', headers: { 'Content-Type': 'application/json' }
+        })
+        const mdata = await mres.json()
+        if (!ignored && mres.ok && mdata.success && mdata.current) {
+          const first = Object.values(mdata.current)[0]
+          setCurrentModel(first || 'Otomatik')
+        }
+      } catch { if (!ignored) setCurrentModel('Otomatik') }
+    }
+    loadCurrentModel()
+    return () => { ignored = true }
+  }, [])
 
   const runConnectionTest = async () => {
     setTesting(true)
@@ -992,6 +994,9 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false)
   const [attachedImage, setAttachedImage] = useState(null)
   const [attachedPreview, setAttachedPreview] = useState(null)
+  const [toast, setToast] = useState(null)
+  const [currentModel, setCurrentModel] = useState('Otomatik')
+  const [memoryItems, setMemoryItems] = useState([])
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -1319,7 +1324,7 @@ export default function App() {
             <div className="sd-brand-name">ALES</div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
-            <button className="sd-btn sd-btn-ghost" onClick={() => setShowSettings(true)} style={{ flex: 1, minHeight: 44 }}>
+            <button className="sd-btn sd-btn-ghost" onClick={() => { setDrawerOpen(false); setShowSettings(true) }} style={{ flex: 1, minHeight: 44 }}>
               <Icon name="settings" size={18} /> Ayarlar
             </button>
             <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ minHeight: 44 }}>
@@ -1371,6 +1376,7 @@ export default function App() {
       {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
       {showSchedules && <SchedulesModal onClose={() => setShowSchedules(false)} />}
       {showNotifications && <NotificationsModal onClose={() => setShowNotifications(false)} />}
+      {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
       {/* Main: header fixed, messages scroll */}
       <header className="sd-topbar">
