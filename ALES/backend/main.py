@@ -101,6 +101,7 @@ from hooks import create_hook_context, hooks
 import db
 from providers import get_router, initialize_router
 from providers.router import LLMRouter, RouterConfig, get_registry, test_all_connections
+from model_router import route_vision, RouterError
 from providers.model_discovery import get_model_discovery
 from providers.tokens import ContextManager, LoopGuard, TokenCounter
 from security.auth import (
@@ -447,9 +448,13 @@ def memory_context() -> str:
     return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
 
 
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
+
+    When `image` (a base64 data URL) is given, the turn is routed to the
+    vision layer (route_vision) as a multimodal OpenAI message so the model
+    actually receives the image instead of a text upload URL.
 
     Flow each turn:
       1. LLM receives messages + 10-tool schemas via LLMRouter
@@ -468,6 +473,32 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         router = await _create_session_router(session_id)
     else:
         router = _get_router()
+
+    # Image turn: route to the vision layer as a multimodal OpenAI message.
+    # The model receives the base64 image_url instead of a text URL.
+    if image:
+        base_prompt = get_system_prompt("lubv") or BASE_SYSTEM
+        vision_messages = [{"role": "system", "content": base_prompt}]
+        for m in (conversation_history or []):
+            vision_messages.append({
+                "role": m.get("role", "user"),
+                "content": m.get("content", ""),
+            })
+        vision_messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": user_message},
+                {"type": "image_url", "image_url": {"url": image}},
+            ],
+        })
+        try:
+            res = await route_vision(vision_messages)
+        except RouterError as e:
+            yield {"type": "error", "content": f"Gorsel islenemedi: {e}"}
+            return
+        content = (res or {}).get("content") or ""
+        yield {"type": "response", "content": content or "(Gorsel anlasilamadi.)"}
+        return
 
     if not router.providers:
         # No provider keys available — cannot answer. Tell the UI so the
@@ -923,7 +954,7 @@ async def websocket_endpoint(ws: WebSocket):
         conn_state.cwd = context.cwd or get_cwd()
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
-    async def run_agent_task(user_msg: str):
+    async def run_agent_task(user_msg: str, image: str | None = None):
         """Run agent and send events to WebSocket.
 
         Plain chat must never hang: if the model sends nothing for 45 seconds,
@@ -939,7 +970,7 @@ async def websocket_endpoint(ws: WebSocket):
         watchdog_task: asyncio.Task | None = None
 
         async def _run_and_forward():
-            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
+            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image):
                 conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
@@ -991,8 +1022,15 @@ async def websocket_endpoint(ws: WebSocket):
             msg_type = data.get("type", "chat")
 
             if msg_type == "chat":
-                user_msg = data.get("message", "")
-                if not user_msg.strip():
+                raw_message = data.get("message", "")
+                user_msg = ""
+                image_data = None
+                if isinstance(raw_message, dict):
+                    user_msg = raw_message.get("text", "") or ""
+                    image_data = raw_message.get("image")
+                else:
+                    user_msg = str(raw_message)
+                if not user_msg.strip() and not image_data:
                     continue
 
                 # Cancel any running agent
@@ -1005,10 +1043,10 @@ async def websocket_endpoint(ws: WebSocket):
                         pass
 
                 # Add to conversation history (run_agent will also add it, but we persist to DB here)
-                add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg})
+                add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg, "image": image_data})
 
                 # Run agent as background task
-                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg))
+                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg, image_data))
 
             elif msg_type == "permission_response":
                 req_id = data.get("tool_call_id")

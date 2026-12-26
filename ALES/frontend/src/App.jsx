@@ -1223,6 +1223,13 @@ export default function App() {
     rec.start()
   }
 
+  const toDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+
   const sendMessage = async (overrideText) => {
     const text = (typeof overrideText === 'string' ? overrideText : input).trim()
     if (!text && !attachedImage) return
@@ -1231,20 +1238,14 @@ export default function App() {
     let finalText = text
     if (attachedImage) {
       try {
-        const form = new FormData()
-        form.append('image', attachedImage)
-        const r = await authFetch(`${API_URL}/api/upload-image`, { method: 'POST', body: form })
-        const d = await r.json()
-        if (!r.ok || !d.success) throw new Error(d.error || 'Gorsel yuklenemedi.')
-        imageUrl = d.url
-        finalText = text ? `${text}\n[Ekli gorsel: ${d.url}]` : `[Ekli gorsel: ${d.url}]`
+        imageUrl = await toDataUrl(attachedImage)
       } catch (err) {
-        setToast({ message: err.message || 'Gorsel yuklenemedi.', type: 'error' })
+        setToast({ message: 'Gorsel okunamadi.', type: 'error' })
         return
       }
     }
     appendMessage({ role: 'user', content: finalText, image: imageUrl })
-    wsRef.current.send(JSON.stringify({ type: 'chat', message: finalText }))
+    wsRef.current.send(JSON.stringify({ type: 'chat', message: attachedImage ? { text: finalText, image: imageUrl } : finalText }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
     setLastError(null)
