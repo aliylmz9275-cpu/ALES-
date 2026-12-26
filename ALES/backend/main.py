@@ -919,9 +919,12 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         yield {"type": "status", "content": f"▶️ Next step: {next_step.description}"}
 
         except BaseException as e:  # noqa: BLE001
-            # Router handles failover via circuit breaker — fail quietly.
+            # Router handles failover via circuit breaker. Surface the error
+            # so the user sees something happened instead of a silent retry,
+            # then continue to the next turn/provider.
             if provider:
                 router.record_failure(provider)
+            yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
             turn -= 1
             continue
 
@@ -1454,7 +1457,7 @@ async def _schedule_loop():
         try:
             now = time.strftime("%H:%M")
             # Tum kullanicilarin zamanlamalari; bildirimler kendi user_id'sine yazilir.
-            for item in get_all_schedules():
+            for item in db.get_all_schedules():
                 if item.get("time") == now:
                     user_id = item.get("user_id")
                     if not user_id:
