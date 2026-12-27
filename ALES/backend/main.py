@@ -187,7 +187,13 @@ class ConnectionState:
         self.conversation_history: list = []
         self.permission_requests: dict = {}
         self.permission_results: dict = {}
-        self.agent_task: asyncio.Task | None = None
+        # drain_task: the queue processor that answers queued chat messages
+        # serially. It stays alive for the whole connection lifetime.
+        self.drain_task: asyncio.Task | None = None
+        # current_agent_task: the in-flight run_agent_task run by the drain.
+        # Cancelled by the user stop button; cancelling it does NOT kill the
+        # drain, so queued messages still get answered in order.
+        self.current_agent_task: asyncio.Task | None = None
         self.cancel_flag = False
         self.cwd: str = ""
         self.todos: list = []
@@ -195,11 +201,16 @@ class ConnectionState:
         # the idle clock is paused (e.g. while waiting for a permission prompt).
         self.last_activity: float = 0.0
         self.idle_paused: bool = False
+        # Incoming chat messages are serialized here so every message gets its
+        # own reply instead of cancelling the previous message's agent.
+        self.msg_queue: asyncio.Queue | None = None
 
     def cleanup(self):
         """Clean up resources."""
-        if self.agent_task and not self.agent_task.done():
-            self.agent_task.cancel()
+        if self.current_agent_task and not self.current_agent_task.done():
+            self.current_agent_task.cancel()
+        if self.drain_task and not self.drain_task.done():
+            self.drain_task.cancel()
 
 
 def _idle_should_fire(state: "ConnectionState", idle_timeout: float = 45.0) -> bool:
@@ -951,11 +962,47 @@ async def websocket_endpoint(ws: WebSocket):
 
     # Create per-connection state
     conn_state = ConnectionState(authenticated_session_id)
+    conn_state.msg_queue = asyncio.Queue()
 
     # Load conversation history from session
     history = get_conversation_history(authenticated_session_id, limit=30)
     if history:
         conn_state.conversation_history = history
+
+    async def _drain_message_queue():
+        """Run queued chat messages one at a time; each message gets its own reply.
+
+        A new message never cancels an in-progress agent (only the user stop
+        button does), so several messages sent in a row are answered in order.
+        """
+        while True:
+            try:
+                user_msg, image_data = await conn_state.msg_queue.get()
+            except asyncio.CancelledError:
+                return  # drain task cancelled (shutdown / disconnect)
+            try:
+                # Persist the user message right before it is answered, so
+                # history order matches execution order.
+                add_conversation_message(
+                    authenticated_session_id,
+                    {"role": "user", "content": user_msg, "image": image_data},
+                )
+                conn_state.current_agent_task = asyncio.create_task(
+                    run_agent_task(user_msg, image_data)
+                )
+                await conn_state.current_agent_task
+            except asyncio.CancelledError:
+                # Current message cancelled by user stop: continue with the
+                # next queued message so it still gets a reply.
+                pass
+            except Exception as e:
+                # Keep the queue alive even if one message errors.
+                try:
+                    await ws.send_json({"type": "error", "content": f"Agent error: {e}"})
+                except Exception:
+                    pass
+            finally:
+                conn_state.current_agent_task = None
 
     # Get user context for this session
     context = get_user_context(authenticated_session_id)
@@ -1042,20 +1089,11 @@ async def websocket_endpoint(ws: WebSocket):
                 if not user_msg.strip() and not image_data:
                     continue
 
-                # Cancel any running agent
-                if conn_state.agent_task and not conn_state.agent_task.done():
-                    conn_state.cancel_flag = True
-                    conn_state.agent_task.cancel()
-                    try:
-                        await conn_state.agent_task
-                    except asyncio.CancelledError:
-                        pass
-
-                # Add to conversation history (run_agent will also add it, but we persist to DB here)
-                add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg, "image": image_data})
-
-                # Run agent as background task
-                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg, image_data))
+                # Queue the message; the drain task answers each one in order.
+                # An in-progress agent is NOT cancelled by a new message.
+                await conn_state.msg_queue.put((user_msg, image_data))
+                if conn_state.drain_task is None or conn_state.drain_task.done():
+                    conn_state.drain_task = asyncio.create_task(_drain_message_queue())
 
             elif msg_type == "permission_response":
                 req_id = data.get("tool_call_id")
@@ -1065,17 +1103,23 @@ async def websocket_endpoint(ws: WebSocket):
                     conn_state.permission_requests[req_id].set()
 
             elif msg_type == "cancel":
-                # Stop button: cancel running agent
-                if conn_state.agent_task and not conn_state.agent_task.done():
-                    conn_state.cancel_flag = True
-                    conn_state.agent_task.cancel()
+                # Stop button: cancel the in-flight agent only. The queue drain
+                # stays alive so queued messages still get answered in order.
+                conn_state.cancel_flag = True
+                task = conn_state.current_agent_task
+                if task and not task.done():
+                    task.cancel()
                     try:
-                        await conn_state.agent_task
+                        await task
                     except asyncio.CancelledError:
                         pass
+                    # Only clear the field if the drain hasn't already started
+                    # the next queued message as a new current_agent_task.
+                    if conn_state.current_agent_task is task:
+                        conn_state.current_agent_task = None
                     await ws.send_json({"type": "status", "content": "⏹️ Agent stopped by user"})
                 else:
-                    await ws.send_json({"type": "status", "content": "No agent running to cancel"})
+                    await ws.send_json({"type": "status", "content": "Çalışan ajan yok, durdurulacak şey yok."})
 
             elif msg_type == "clear":
                 conn_state.conversation_history = []
@@ -1576,6 +1620,11 @@ async def auth_login(request: Request):
         encrypted_keys=profile.get("encrypted_keys", {}),
         cwd=get_cwd(),
     )
+    # Persist immediately so the login survives a restart/redeploy.
+    try:
+        save_session(session_id)
+    except Exception:
+        pass
 
     # Create JWT token
     token = create_access_token(user_id, session_id)
@@ -1631,6 +1680,11 @@ async def auth_register(request: Request):
         encrypted_keys=profile.get("encrypted_keys", {}),
         cwd=get_cwd(),
     )
+    # Persist immediately so the login survives a restart/redeploy.
+    try:
+        save_session(session_id)
+    except Exception:
+        pass
     token = create_access_token(user_id, session_id)
 
     return {

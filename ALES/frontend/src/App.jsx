@@ -19,9 +19,19 @@ const getGreeting = () => {
   return 'İyi akşamlar'
 }
 
-function authFetch(url, opts = {}) {
+async function authFetch(url, opts = {}) {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ales_token') : null
-  return fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+  const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+  if (res.status === 401) {
+    try {
+      localStorage.removeItem('ales_token')
+      localStorage.removeItem(ACCESS_CODE_KEY)
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ales-unauthorized'))
+    }
+  }
+  return res
 }
 
 // Safe markdown rendering - minimal subset, no HTML passthrough
@@ -1039,6 +1049,21 @@ export default function App() {
       .finally(() => setAuthChecking(false))
   }, [])
 
+  // 401 on any API call (e.g. token invalid after redeploy): clear stale
+  // credentials and show the login screen so the user can log in again.
+  useEffect(() => {
+    const onUnauth = () => {
+      try {
+        localStorage.removeItem('ales_token')
+        localStorage.removeItem(ACCESS_CODE_KEY)
+      } catch {}
+      setAuthUser(null)
+      setConnected(false)
+    }
+    window.addEventListener('ales-unauthorized', onUnauth)
+    return () => window.removeEventListener('ales-unauthorized', onUnauth)
+  }, [])
+
   useEffect(() => {
     if (!authUser) return
     let ignored = false
@@ -1115,6 +1140,7 @@ export default function App() {
         if (lr.ok) {
           const ld = await lr.json()
           sid = ld.session_id || ''
+          if (ld.token) localStorage.setItem('ales_token', ld.token)
         } else {
           localStorage.removeItem(ACCESS_CODE_KEY)
           setAuthUser(null)

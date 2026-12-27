@@ -30,11 +30,37 @@ else:
 # JWT secret must be at least 32 bytes (256 bits) for HS256 per RFC 7518
 # In production, set ALES_JWT_SECRET environment variable with a secure random value
 
-from config_manager import get_provider_keys
+from config_manager import get_appdata_dir, get_provider_keys
 from security.crypto import decrypt_data, encrypt_data, is_encrypted
 from security.passwords import verify_access_code
 
-JWT_SECRET_KEY = os.getenv("ALES_JWT_SECRET", secrets.token_urlsafe(32))
+# JWT secret: ALES_JWT_SECRET environment variable wins. Otherwise a generated
+# secret is persisted once in AppData (ales_jwt_secret) so tokens stay valid
+# across restarts. Render free-tier disk resets still invalidate tokens --
+# accepted; the user simply logs in again.
+_JWT_SECRET_FILE = get_appdata_dir() / 'ales_jwt_secret'
+
+
+def _load_jwt_secret() -> str:
+    env = os.getenv("ALES_JWT_SECRET", "").strip()
+    if env:
+        return env
+    try:
+        if _JWT_SECRET_FILE.is_file():
+            secret = _JWT_SECRET_FILE.read_text(encoding="utf-8").strip()
+            if secret:
+                return secret
+    except OSError:
+        pass
+    secret = secrets.token_urlsafe(32)
+    try:
+        _JWT_SECRET_FILE.write_text(secret, encoding="utf-8")
+    except OSError:
+        pass
+    return secret
+
+
+JWT_SECRET_KEY = _load_jwt_secret()
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRY_HOURS = 24
 SESSION_CLEANUP_INTERVAL = 3600  # 1 hour
