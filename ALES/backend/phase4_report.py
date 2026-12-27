@@ -252,8 +252,8 @@ def main():
 
         "security_notes": {
             "api_keys_in_git_history": [
-                "GROQ: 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 (MUST REVOKE)",
-                "NVIDIA: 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 (MUST REVOKE)"
+                "GROQ: [REDACTED — revoked] (MUST REVOKE)",
+                "NVIDIA: [REDACTED — revoked] (MUST REVOKE)"
             ],
             "gitignore": "Correctly configured (.env*, config.json*, *.backup*, *.db, secrets)",
             "backup_files_tracked": False
@@ -371,8 +371,8 @@ def generate_markdown(report: dict) -> str:
 
 ### ⚠️ CRITICAL: API Keys in Git History
 **MUST REVOKE IMMEDIATELY:**
-1. **Groq:** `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`
-2. **NVIDIA:** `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`
+1. **Groq:** `[REDACTED — revoked]`
+2. **NVIDIA:** `[REDACTED — revoked]`
 
 ### Security Configuration
 - ✅ `.gitignore` correctly configured

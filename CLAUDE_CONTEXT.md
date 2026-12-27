@@ -79,10 +79,10 @@ tests/
 
 ```bash
 # Groq Console: https://console.groq.com/keys
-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
+[REDACTED — revoked Groq API key]
 
 # NVIDIA Console: https://build.nvidia.com/
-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
+[REDACTED — revoked NVIDIA API key]
 ```
 
 ---
