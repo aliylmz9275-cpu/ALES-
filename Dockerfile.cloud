@@ -4,6 +4,9 @@ FROM node:20-slim AS frontend-build
 WORKDIR /build
 
 # Copy frontend package manifests and install dependencies
+# PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: playwright is a devDep (e2e tests only);
+# skip its browser download so the prod build doesn't fail/stall on Render.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY ALES/frontend/package*.json ./frontend/
 RUN cd frontend && npm install
 
@@ -17,6 +20,11 @@ WORKDIR /app
 
 # Upgrade pip and install build tools
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+
+# System deps for native Python wheels (chromadb/onnxruntime etc.) on slim image
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc g++ make libssl-dev libffi-dev curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 # Install cloud backend dependencies
 COPY ALES/railway/requirements_cloud.txt ./railway/requirements_cloud.txt
