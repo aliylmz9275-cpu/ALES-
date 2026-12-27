@@ -368,8 +368,7 @@ function createMainWindow() {
         "style-src 'self' 'unsafe-inline' http://localhost:8000; " +
         "img-src 'self' data: http://localhost:8000; " +
         "font-src 'self' http://localhost:8000; " +
-        "connect-src 'self' http://localhost:8000 ws://localhost:8000 wss://*.puter.com https://*.puter.com; " +
-        "frame-src 'self' https://*.puter.com; " +
+        "connect-src 'self' http://localhost:8000 ws://localhost:8000; " +
         "frame-ancestors 'none'; " +
         "base-uri 'self'; " +
         "form-action 'self'"

@@ -98,8 +98,9 @@ def test_schedule_loop_fires_now():
         token = _token(client)
         headers = _auth_headers(token)
         _clean(client, headers)
-        # target: 2 minutes ahead (no minute-boundary race)
-        target = time.strftime("%H:%M", time.localtime(time.time() + 120))
+        # target: ~1 minute ahead (next HH:MM boundary, reached well within
+        # the 90s deadline since the loop wakes every 30s)
+        target = time.strftime("%H:%M", time.localtime(time.time() + 60))
         client.post("/api/schedules", headers=headers,
                     json={"time": target, "message": "donga testi"})
         deadline = time.time() + 90

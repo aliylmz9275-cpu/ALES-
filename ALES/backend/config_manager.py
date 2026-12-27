@@ -263,75 +263,55 @@ def save_config(cfg: dict):
     except Exception:
         pass
 
-def load_memory() -> dict:
-    for f in [MEMORY_FILE, Path('memory.json')]:
-        if f.exists():
-            try: return json.loads(f.read_text(encoding='utf-8'))
-            except: pass
-    return {'short': [], 'fiverr_tasks': [], 'pending_approvals': []}
-
-def save_memory(mem: dict):
-    MEMORY_FILE.write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding='utf-8')
-    try: Path('memory.json').write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding='utf-8')
-    except: pass
+def load_memory(user_id: str) -> dict:
+    """Kullaniciye ozel hafiza (db'de user_store 'memory')."""
+    from db import get_user_memory
+    return get_user_memory(user_id)
 
 
-def get_projects() -> list:
-    """Kayitli projeler: [{id, name, cwd, created_at}]. config.json['projects']."""
-    return load_config().get("projects") or []
+def save_memory(user_id: str, mem: dict):
+    """Kullaniciye ozel hafiza kaydi."""
+    from db import save_user_memory
+    save_user_memory(user_id, mem)
 
 
-def save_projects(projects: list):
-    cfg = load_config()
-    cfg["projects"] = projects
-    save_config(cfg)
+def get_projects(user_id: str) -> list:
+    """Kullaniciye ozel projeler (db'de user_store 'projects')."""
+    from db import get_user_projects
+    return get_user_projects(user_id)
 
 
-def load_schedules() -> list:
-    for f in [SCHEDULES_FILE, Path('schedules.json')]:
-        if f.exists():
-            try:
-                data = json.loads(f.read_text(encoding='utf-8'))
-                if isinstance(data, list): return data
-                if isinstance(data, dict) and isinstance(data.get("schedules"), list): return data["schedules"]
-            except: pass
-    return []
+def save_projects(user_id: str, projects: list):
+    from db import save_user_projects
+    save_user_projects(user_id, projects)
 
 
-def save_schedules(schedules: list):
-    SCHEDULES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SCHEDULES_FILE.write_text(json.dumps(schedules, ensure_ascii=False, indent=2), encoding='utf-8')
-    try: Path('schedules.json').write_text(json.dumps(schedules, ensure_ascii=False, indent=2), encoding='utf-8')
-    except: pass
+def load_schedules(user_id: str) -> list:
+    """Kullaniciye ozel zamanlamalar (db'de user_store 'schedules')."""
+    from db import get_user_schedules
+    return get_user_schedules(user_id)
 
 
-def load_notifications() -> list:
-    for f in [NOTIF_FILE, Path('notifications.json')]:
-        if f.exists():
-            try: return json.loads(f.read_text(encoding='utf-8'))
-            except: pass
-    return []
+def save_schedules(user_id: str, schedules: list):
+    from db import save_user_schedules
+    save_user_schedules(user_id, schedules)
 
 
-def save_notifications(notifications: list):
-    NOTIF_FILE.parent.mkdir(parents=True, exist_ok=True)
-    NOTIF_FILE.write_text(json.dumps(notifications, ensure_ascii=False, indent=2), encoding='utf-8')
-    try: Path('notifications.json').write_text(json.dumps(notifications, ensure_ascii=False, indent=2), encoding='utf-8')
-    except: pass
+def load_notifications(user_id: str) -> list:
+    """Kullaniciye ozel bildirimler (db'de user_store 'notifications')."""
+    from db import get_user_notifications
+    return get_user_notifications(user_id)
 
 
-def append_notification(title: str, message: str, schedule_id: str | None = None) -> dict:
-    """Yeni bir bildirim ekler (zamanlayici tetiklemesi yollar buraya)."""
-    notifs = list(load_notifications())
-    item = {"id": str(int(datetime.now().timestamp() * 1000)),
-            "title": (title or "Hatırlatma").strip(),
-            "message": (message or "").strip(),
-            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
-    if schedule_id:
-        item["schedule_id"] = schedule_id
-    notifs.insert(0, item)
-    save_notifications(notifs[:200])
-    return item
+def save_notifications(user_id: str, notifications: list):
+    from db import save_user_notifications
+    save_user_notifications(user_id, notifications)
+
+
+def append_notification(user_id: str, title: str, message: str, schedule_id: str | None = None) -> dict:
+    """Kullaniciya ozel yeni bildirim (zamanlayici tetiklemesi yollar buraya)."""
+    from db import append_user_notification
+    return append_user_notification(user_id, title, message, schedule_id)
 
 print(f"[CONFIG] AppData klasoru: {APPDATA}")
 

@@ -35,6 +35,22 @@ from filesystem import write_file as _fs_write_file
 from security.auth import get_user_cwd, get_user_todos, set_user_cwd, set_user_todos
 
 
+# ─── SUBPROCESS ENVIRONMENT ALLOWLIST ────────────────────────────────
+# Child processes inherit os.environ by default, which would leak server
+# secrets (API keys, JWT_SECRET, DATABASE_URL, ALES_ACCESS_KEY, ...) into
+# every bash/git invocation. Only these keys are forwarded.
+_ALLOWED_ENV_KEYS = ("PATH", "HOME", "LANG", "TERM")
+
+
+def _safe_env() -> dict[str, str]:
+    """Return an allow-listed environment for subprocesses.
+
+    Forwards only PATH, HOME, LANG and TERM from the parent environment so
+    server secrets never reach child processes.
+    """
+    return {k: os.environ[k] for k in _ALLOWED_ENV_KEYS if k in os.environ}
+
+
 # ─── WORKSPACE CONFINEMENT ───────────────────────────────────────────
 def _get_workspace_root(session_id: str | None = None) -> Path:
     """Get the workspace root for a session."""
@@ -106,7 +122,14 @@ def bash(command: str, session_id: str | None = None, timeout: int = 60) -> str:
     - Uses shell=False with shlex.split() to prevent injection
     - Validates command against deny-list
     - Persists CWD per session
+    - Disabled entirely in cloud mode (ALES_CLOUD_MODE): child processes run
+      with the same user as the server and can read /proc/<server-pid>/environ,
+      which would leak server secrets (API keys, JWT_SECRET, DATABASE_URL, ...)
+      that _safe_env() alone cannot prevent.
     """
+    if os.getenv("ALES_CLOUD_MODE"):
+        return "[EXIT CODE: 1]\n[STDERR]\nCommand denied: bash disabled in cloud mode"
+
     cwd = get_cwd(session_id)
 
     # Handle cd natively to persist state
@@ -187,6 +210,7 @@ def bash(command: str, session_id: str | None = None, timeout: int = 60) -> str:
             text=True,
             timeout=timeout,
             cwd=cwd,
+            env=_safe_env(),  # allow-listed env: no secret leakage
             # Windows: don't create console window
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
@@ -500,7 +524,8 @@ def git_status(session_id: str | None = None) -> str:
         result = subprocess.run(
             ["git", "status", "--short"],
             check=False,
-            capture_output=True, text=True, timeout=30, cwd=cwd
+            capture_output=True, text=True, timeout=30, cwd=cwd,
+            env=_safe_env(),  # allow-listed env: no secret leakage
         )
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\nNot a git repository or git error: {result.stderr}"
@@ -523,7 +548,8 @@ def git_diff(path: str | None = None, staged: bool = False, session_id: str | No
             safe_path = _safe_path(path, session_id)
             rel_path = safe_path.relative_to(Path(cwd))
             cmd.append(str(rel_path))
-        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30, cwd=cwd)
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30, cwd=cwd,
+                                env=_safe_env())  # allow-listed env: no secret leakage
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
         if not result.stdout.strip():
@@ -540,7 +566,8 @@ def git_log(limit: int = 20, session_id: str | None = None) -> str:
         result = subprocess.run(
             ["git", "log", f"-{limit}", "--oneline", "--decorate"],
             check=False,
-            capture_output=True, text=True, timeout=30, cwd=cwd
+            capture_output=True, text=True, timeout=30, cwd=cwd,
+            env=_safe_env(),  # allow-listed env: no secret leakage
         )
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
@@ -558,7 +585,8 @@ def git_commit(message: str, session_id: str | None = None) -> str:
         result = subprocess.run(
             ["git", "commit", "-m", message.strip()],
             check=False,
-            capture_output=True, text=True, timeout=30, cwd=cwd
+            capture_output=True, text=True, timeout=30, cwd=cwd,
+            env=_safe_env(),  # allow-listed env: no secret leakage
         )
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
@@ -574,7 +602,8 @@ def git_push(remote: str = "origin", branch: str | None = None, session_id: str 
         cmd = ["git", "push", remote]
         if branch:
             cmd.append(branch)
-        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=60, cwd=cwd)
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=60, cwd=cwd,
+                                env=_safe_env())  # allow-listed env: no secret leakage
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"
         return f"[STDOUT]\n{result.stdout}"
@@ -589,7 +618,8 @@ def git_branch(session_id: str | None = None) -> str:
         result = subprocess.run(
             ["git", "branch", "-a"],
             check=False,
-            capture_output=True, text=True, timeout=30, cwd=cwd
+            capture_output=True, text=True, timeout=30, cwd=cwd,
+            env=_safe_env(),  # allow-listed env: no secret leakage
         )
         if result.returncode != 0:
             return f"[EXIT CODE: {result.returncode}]\n[STDERR]\n{result.stderr}"

@@ -101,6 +101,7 @@ from hooks import create_hook_context, hooks
 import db
 from providers import get_router, initialize_router
 from providers.router import LLMRouter, RouterConfig, get_registry, test_all_connections
+from model_router import route_vision, RouterError
 from providers.model_discovery import get_model_discovery
 from providers.tokens import ContextManager, LoopGuard, TokenCounter
 from security.auth import (
@@ -109,6 +110,7 @@ from security.auth import (
     create_session,
     delete_session,
     get_conversation_history,
+    decode_access_token,
     get_effective_keys,
     get_session_data,
     get_user_context,
@@ -433,13 +435,18 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
 
 # ─── THE REACT LOOP (STRICT CLAUDE CODE ENGINE) ────────────────────
-def memory_context() -> str:
-    """Kullanicinin kalici hafiza listenin (memory.json 'short') sistem-prompt paragrafi.
+def memory_context(session_id: str | None = None) -> str:
+    """Kullanicinin kalici hafiza listenin (db user_store 'memory') sistem-prompt paragrafi.
 
-    Bos ise bos string dondurur -> enjeksiyon atlanir, konusa etki etmez.
+    Hafiza user_id'ye gore db'de saklanir (P1-4), bu nedenle oturum
+    kimligi gerekir. Bos ise bos string dondurur -> enjeksiyon atlanir.
     Bu kismi sahte degil: listedeki her satir gercekce sistem promptuna girer
     ve modelin cevaplarini yonlendirir."""
-    mem = load_memory() or {}
+    user_id = None
+    if session_id:
+        _sdata = get_session_data(session_id) or {}
+        user_id = _sdata.get("user_id")
+    mem = load_memory(user_id) if user_id else {}
     items = mem.get("short") or []
     lines = [f"- {m.get('text')}" for m in items if m.get("text")]
     if not lines:
@@ -447,9 +454,13 @@ def memory_context() -> str:
     return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
 
 
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
+
+    When `image` (a base64 data URL) is given, the turn is routed to the
+    vision layer (route_vision) as a multimodal OpenAI message so the model
+    actually receives the image instead of a text upload URL.
 
     Flow each turn:
       1. LLM receives messages + 10-tool schemas via LLMRouter
@@ -468,6 +479,32 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         router = await _create_session_router(session_id)
     else:
         router = _get_router()
+
+    # Image turn: route to the vision layer as a multimodal OpenAI message.
+    # The model receives the base64 image_url instead of a text URL.
+    if image:
+        base_prompt = get_system_prompt("lubv") or BASE_SYSTEM
+        vision_messages = [{"role": "system", "content": base_prompt}]
+        for m in (conversation_history or []):
+            vision_messages.append({
+                "role": m.get("role", "user"),
+                "content": m.get("content", ""),
+            })
+        vision_messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": user_message},
+                {"type": "image_url", "image_url": {"url": image}},
+            ],
+        })
+        try:
+            res = await route_vision(vision_messages)
+        except RouterError as e:
+            yield {"type": "error", "content": f"Gorsel islenemedi: {e}"}
+            return
+        content = (res or {}).get("content") or ""
+        yield {"type": "response", "content": content or "(Gorsel anlasilamadi.)"}
+        return
 
     if not router.providers:
         # No provider keys available — cannot answer. Tell the UI so the
@@ -501,7 +538,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         + f"\n\n{get_personality_text(personality)}"
         + load_ales_md(cwd)
         + project_memory.get_context_for_agent()
-        + memory_context()
+        + memory_context(session_id)
         + f"\n\nCurrent working directory: {cwd}"
         + f"\nDate/time: {time.strftime('%Y-%m-%d %H:%M:%S')}"
     )
@@ -883,9 +920,12 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         yield {"type": "status", "content": f"▶️ Next step: {next_step.description}"}
 
         except BaseException as e:  # noqa: BLE001
-            # Router handles failover via circuit breaker — fail quietly.
+            # Router handles failover via circuit breaker. Surface the error
+            # so the user sees something happened instead of a silent retry,
+            # then continue to the next turn/provider.
             if provider:
                 router.record_failure(provider)
+            yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
             turn -= 1
             continue
 
@@ -923,7 +963,7 @@ async def websocket_endpoint(ws: WebSocket):
         conn_state.cwd = context.cwd or get_cwd()
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
-    async def run_agent_task(user_msg: str):
+    async def run_agent_task(user_msg: str, image: str | None = None):
         """Run agent and send events to WebSocket.
 
         Plain chat must never hang: if the model sends nothing for 45 seconds,
@@ -939,7 +979,7 @@ async def websocket_endpoint(ws: WebSocket):
         watchdog_task: asyncio.Task | None = None
 
         async def _run_and_forward():
-            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state):
+            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image):
                 conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
@@ -991,8 +1031,15 @@ async def websocket_endpoint(ws: WebSocket):
             msg_type = data.get("type", "chat")
 
             if msg_type == "chat":
-                user_msg = data.get("message", "")
-                if not user_msg.strip():
+                raw_message = data.get("message", "")
+                user_msg = ""
+                image_data = None
+                if isinstance(raw_message, dict):
+                    user_msg = raw_message.get("text", "") or ""
+                    image_data = raw_message.get("image")
+                else:
+                    user_msg = str(raw_message)
+                if not user_msg.strip() and not image_data:
                     continue
 
                 # Cancel any running agent
@@ -1005,10 +1052,10 @@ async def websocket_endpoint(ws: WebSocket):
                         pass
 
                 # Add to conversation history (run_agent will also add it, but we persist to DB here)
-                add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg})
+                add_conversation_message(authenticated_session_id, {"role": "user", "content": user_msg, "image": image_data})
 
                 # Run agent as background task
-                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg))
+                conn_state.agent_task = asyncio.create_task(run_agent_task(user_msg, image_data))
 
             elif msg_type == "permission_response":
                 req_id = data.get("tool_call_id")
@@ -1047,17 +1094,26 @@ from security.auth import UserContext
 
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status():
-    # Health check — no session required (Render calls this unauthenticated)
+async def status(request: Request):
+    # Health check — no session required (Render calls this unauthenticated).
+    # When a bearer token is provided, report the authenticated session's cwd
+    # so per-session state is visible; otherwise fall back to the global cwd.
     router = _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
+    session_id = None
+    auth = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth and auth.startswith("Bearer "):
+        payload = decode_access_token(auth[7:])
+        if payload:
+            session_id = payload.get("sid")
+    cwd = get_user_cwd(session_id) if session_id else get_cwd()
     return {
         "status": "running",
         "version": "8.0",
         "providers": available,
         "has_keys": len(available) > 0,
-        "cwd": get_cwd(),
+        "cwd": cwd,
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
@@ -1174,11 +1230,11 @@ async def api_persona_set(request: Request):
 
 
 # ─── HAFIZA (TASARIM.MD #3 / Hafiza ekrani): bunu unutma / unut, düzenle, hepsini sil
-# Kalici: memory.json 'short' listesi (config_manager.load_memory/save_memory).
+# Kalici: memory 'short' listesi, user_id'ye gore db user_store'da (P1-4).
 @app.get("/api/memory")
 async def api_memory_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Kullanicinin hafiza girdilerini dondurur."""
-    return {"success": True, "items": (load_memory() or {}).get("short") or []}
+    return {"success": True, "items": (load_memory(context.user_id) or {}).get("short") or []}
 
 
 @app.post("/api/memory")
@@ -1188,12 +1244,12 @@ async def api_memory_add(request: Request, context: Annotated[UserContext, Depen
     text = (data.get("text") or "").strip()
     if not text:
         return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
-    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem = load_memory(context.user_id) or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
     items = list(mem.get("short") or [])
     item = {"id": str(int(time.time() * 1000)), "text": text, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
     items.insert(0, item)
     mem["short"] = items
-    save_memory(mem)
+    save_memory(context.user_id, mem)
     return {"success": True, "item": item}
 
 
@@ -1204,13 +1260,13 @@ async def api_memory_edit(item_id: str, request: Request, context: Annotated[Use
     text = (data.get("text") or "").strip()
     if not text:
         return JSONResponse({"success": False, "error": "metin gerekli"}, status_code=400)
-    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem = load_memory(context.user_id) or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
     items = list(mem.get("short") or [])
     for m in items:
         if str(m.get("id")) == item_id:
             m["text"] = text
             m["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            save_memory(mem)
+            save_memory(context.user_id, mem)
             return {"success": True, "item": m}
     return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
 
@@ -1218,22 +1274,22 @@ async def api_memory_edit(item_id: str, request: Request, context: Annotated[Use
 @app.delete("/api/memory/all")
 async def api_memory_clear(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Tum hafiza girdilerini siler."""
-    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem = load_memory(context.user_id) or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
     mem["short"] = []
-    save_memory(mem)
+    save_memory(context.user_id, mem)
     return {"success": True, "cleared": True}
 
 
 @app.delete("/api/memory/{item_id}")
 async def api_memory_delete(item_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Tek bir hatirlatmayı siler ("unut")."""
-    mem = load_memory() or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
+    mem = load_memory(context.user_id) or {"short": [], "fiverr_tasks": [], "pending_approvals": []}
     items = list(mem.get("short") or [])
     kept = [m for m in items if str(m.get("id")) != item_id]
     if len(kept) == len(items):
         return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
     mem["short"] = kept
-    save_memory(mem)
+    save_memory(context.user_id, mem)
     return {"success": True}
 
 
@@ -1243,7 +1299,7 @@ async def api_memory_delete(item_id: str, context: Annotated[UserContext, Depend
 @app.get("/api/projects")
 async def api_projects_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Kayitli proje listesi ve etkin proje (oturum config'inden)."""
-    projects = get_projects()
+    projects = get_projects(context.user_id)
     active = None
     try:
         cfg = get_session_data(context.session_id) or {}
@@ -1261,11 +1317,11 @@ async def api_projects_add(request: Request, context: Annotated[UserContext, Dep
     cwd = (data.get("cwd") or "").strip()
     if not name:
         return JSONResponse({"success": False, "error": "proje adi gerekli"}, status_code=400)
-    projects = list(get_projects())
+    projects = list(get_projects(context.user_id))
     project = {"id": str(int(time.time() * 1000)), "name": name, "cwd": cwd,
                "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}
     projects.append(project)
-    save_projects(projects)
+    save_projects(context.user_id, projects)
     return {"success": True, "project": project}
 
 
@@ -1274,7 +1330,7 @@ async def api_projects_set_active(request: Request, context: Annotated[UserConte
     """Etkin projeyi secer: oturumun calisma dizini o projenin cwd'i olur."""
     data = await request.json()
     pid = (data.get("project_id") or "").strip()
-    projects = get_projects()
+    projects = get_projects(context.user_id)
     project = next((p for p in projects if p.get("id") == pid), None)
     if not project:
         return JSONResponse({"success": False, "error": "proje bulunamadi"}, status_code=404)
@@ -1289,11 +1345,11 @@ async def api_projects_set_active(request: Request, context: Annotated[UserConte
 @app.delete("/api/projects/{project_id}")
 async def api_projects_delete(project_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Projeyi listeden kaldirir."""
-    projects = list(get_projects())
+    projects = list(get_projects(context.user_id))
     kept = [p for p in projects if p.get("id") != project_id]
     if len(kept) == len(projects):
         return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
-    save_projects(kept)
+    save_projects(context.user_id, kept)
     return {"success": True}
 
 
@@ -1322,7 +1378,7 @@ async def api_todos_set(request: Request, context: Annotated[UserContext, Depend
 @app.get("/api/schedules")
 async def api_schedules_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Kayitli zamanlanmis gorev listesi."""
-    return {"success": True, "schedules": load_schedules() or []}
+    return {"success": True, "schedules": load_schedules(context.user_id) or []}
 
 
 @app.post("/api/schedules")
@@ -1339,7 +1395,7 @@ async def api_schedules_add(request: Request, context: Annotated[UserContext, De
             raise ValueError
     except (ValueError, AttributeError):
         return JSONResponse({"success": False, "error": "gecersiz zaman (HH:MM)"}, status_code=400)
-    schedules = list(load_schedules() or [])
+    schedules = list(load_schedules(context.user_id) or [])
     item = {
         "id": str(int(time.time() * 1000)),
         "time": f"{int(hours):02d}:{int(minutes):02d}",
@@ -1347,35 +1403,35 @@ async def api_schedules_add(request: Request, context: Annotated[UserContext, De
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     schedules.append(item)
-    save_schedules(schedules)
+    save_schedules(context.user_id, schedules)
     return {"success": True, "schedule": item}
 
 
 @app.delete("/api/schedules/{schedule_id}")
 async def api_schedules_delete(schedule_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Zamanli gorevi listeden kaldirir."""
-    schedules = list(load_schedules() or [])
+    schedules = list(load_schedules(context.user_id) or [])
     kept = [s for s in schedules if s.get("id") != schedule_id]
     if len(kept) == len(schedules):
         return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
-    save_schedules(kept)
+    save_schedules(context.user_id, kept)
     return {"success": True}
 
 
 @app.get("/api/notifications")
 async def api_notifications_get(context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Oturumun bildirim listesi (eskiden yeniye)."""
-    return {"success": True, "notifications": (load_notifications() or [])[::-1]}
+    return {"success": True, "notifications": (load_notifications(context.user_id) or [])[::-1]}
 
 
 @app.delete("/api/notifications/{notification_id}")
 async def api_notifications_delete(notification_id: str, context: Annotated[UserContext, Depends(get_current_user_context)]):
     """Bildirim siler."""
-    notes = list(load_notifications() or [])
+    notes = list(load_notifications(context.user_id) or [])
     kept = [n for n in notes if n.get("id") != notification_id]
     if len(kept) == len(notes):
         return JSONResponse({"success": False, "error": "bulunamadi"}, status_code=404)
-    save_notifications(kept)
+    save_notifications(context.user_id, kept)
     return {"success": True}
 
 
@@ -1404,22 +1460,26 @@ async def api_upload_image(request: Request, context: Annotated[UserContext, Dep
 
 # Zaman dongusu: her 30 saniyede bir HH:MM uyusturan zamanlamalari check eder,
 # due olanlara bildirim ekler. Baslik aralikli calisir; websocket`te
-# aktif oturuma Bildirim olusturma olagini yok (load_notifications dosya bazlidir,
-# tum oturumlar gorusur - basit secim).
+# Zamanlayici dongusu tum kullanicilarin due zamanlamalarini tarar ve
+# bildirimleri ilgili kullaniciya (user_id) yazar; aktive oturuma bagli degil.
 async def _schedule_loop():
     while True:
         try:
             now = time.strftime("%H:%M")
-            schedules = load_schedules() or []
-            notes = load_notifications() or []
-            for item in schedules:
+            # Tum kullanicilarin zamanlamalari; bildirimler kendi user_id'sine yazilir.
+            for item in db.get_all_schedules():
                 if item.get("time") == now:
+                    user_id = item.get("user_id")
+                    if not user_id:
+                        continue
+                    notes = load_notifications(user_id)
                     already = any(
                         n.get("title") == item.get("message") and n.get("schedule_id") == item.get("id")
                         for n in notes
                     )
                     if not already:
-                        append_notification("Hatırlatma", item.get("message"), schedule_id=item.get("id"))
+                        append_notification(user_id, "Hatırlatma", item.get("message"),
+                                            schedule_id=item.get("id"))
         except Exception as e:
             print(f"[SCHEDULE LOOP] hata: {e}")
         await asyncio.sleep(30)
@@ -1544,9 +1604,9 @@ async def auth_register(request: Request):
             status_code=400,
         )
 
-    if len(access_code) < 4:
+    if len(access_code) < 6:
         return JSONResponse(
-            {"success": False, "error": "Access code must be at least 4 characters"},
+            {"success": False, "error": "Access code must be at least 6 characters"},
             status_code=400,
         )
 
