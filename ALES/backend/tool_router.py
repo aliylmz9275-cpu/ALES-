@@ -122,7 +122,14 @@ def bash(command: str, session_id: str | None = None, timeout: int = 60) -> str:
     - Uses shell=False with shlex.split() to prevent injection
     - Validates command against deny-list
     - Persists CWD per session
+    - Disabled entirely in cloud mode (ALES_CLOUD_MODE): child processes run
+      with the same user as the server and can read /proc/<server-pid>/environ,
+      which would leak server secrets (API keys, JWT_SECRET, DATABASE_URL, ...)
+      that _safe_env() alone cannot prevent.
     """
+    if os.getenv("ALES_CLOUD_MODE"):
+        return "[EXIT CODE: 1]\n[STDERR]\nCommand denied: bash disabled in cloud mode"
+
     cwd = get_cwd(session_id)
 
     # Handle cd natively to persist state

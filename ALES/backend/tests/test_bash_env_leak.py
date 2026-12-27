@@ -52,3 +52,18 @@ class TestBashEnvLeak:
         """cat /proc/self/environ is denied by the dangerous-pattern list."""
         result = self._run("cat /proc/self/environ")
         assert "denied" in result.lower() or "Access denied" in result
+
+    def test_bash_disabled_in_cloud_mode(self, monkeypatch):
+        """bash must be disabled in cloud mode so server secrets cannot leak."""
+        monkeypatch.setenv("ALES_CLOUD_MODE", "1")
+        result = self._run("echo hello")
+        assert "denied" in result.lower() or "disabled" in result.lower()
+
+    def test_bash_cannot_read_server_environ_in_cloud_mode(self, monkeypatch):
+        """With a secret in the environment and cloud mode on, bash cannot leak
+        it — not even via /proc/<pid>/environ — because bash is disabled."""
+        monkeypatch.setenv("ALES_CLOUD_MODE", "1")
+        monkeypatch.setenv("ALES_SERVER_SECRET_TOKEN", "sk-server-secret-12345")
+        result = self._run("cat /proc/self/environ")
+        assert "sk-server-secret-12345" not in result
+        assert "denied" in result.lower() or "disabled" in result.lower()

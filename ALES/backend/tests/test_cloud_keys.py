@@ -47,7 +47,7 @@ def test_create_session_router_uses_env_keys(monkeypatch):
     # for real provider clients so we can assert which keys reach the router.
     captured = {}
 
-    def fake_create_clients_for_keys(self, keys):
+    async def fake_create_clients_for_keys(self, keys):
         captured["keys"] = dict(keys)
         return [
             types.SimpleNamespace(provider=ProviderName.GROQ),

@@ -110,6 +110,7 @@ from security.auth import (
     create_session,
     delete_session,
     get_conversation_history,
+    decode_access_token,
     get_effective_keys,
     get_session_data,
     get_user_context,
@@ -1093,17 +1094,26 @@ from security.auth import UserContext
 
 # ─── REST ENDPOINTS ──────────────────────────────────────────────
 @app.get("/status")
-async def status():
-    # Health check — no session required (Render calls this unauthenticated)
+async def status(request: Request):
+    # Health check — no session required (Render calls this unauthenticated).
+    # When a bearer token is provided, report the authenticated session's cwd
+    # so per-session state is visible; otherwise fall back to the global cwd.
     router = _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
+    session_id = None
+    auth = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth and auth.startswith("Bearer "):
+        payload = decode_access_token(auth[7:])
+        if payload:
+            session_id = payload.get("sid")
+    cwd = get_user_cwd(session_id) if session_id else get_cwd()
     return {
         "status": "running",
         "version": "8.0",
         "providers": available,
         "has_keys": len(available) > 0,
-        "cwd": get_cwd(),
+        "cwd": cwd,
         "tools": len(TOOLS),
         "architecture": "Claude Code 1:1 (10 Primitives: bash, read_file, write_file, edit_file, grep_search, glob_search, task, todo_write, git_status, git_diff, git_log, git_commit, git_push, git_branch, web_search, web_fetch)",
     }
@@ -1594,9 +1604,9 @@ async def auth_register(request: Request):
             status_code=400,
         )
 
-    if len(access_code) < 4:
+    if len(access_code) < 6:
         return JSONResponse(
-            {"success": False, "error": "Access code must be at least 4 characters"},
+            {"success": False, "error": "Access code must be at least 6 characters"},
             status_code=400,
         )
 
