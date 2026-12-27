@@ -7,7 +7,7 @@ WORKDIR /build
 # PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: playwright is a devDep (e2e tests only);
 # skip its browser download so the prod build doesn't fail/stall on Render.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-COPY ALES/frontend/package*.json ./frontend/
+COPY ALES/frontend/package.json ./frontend/
 RUN cd frontend && npm install
 
 # Copy frontend source and build (output lands in /build/dist)
