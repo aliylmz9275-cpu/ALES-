@@ -177,13 +177,9 @@ function SettingsModal({ accessCode, onClose }) {
   const [providers, setProviders] = useState([
     { id: 'groq', name: 'Groq', key: 'groq_key', placeholder: 'gsk_...' },
     { id: 'gemini', name: 'Gemini', key: 'gemini_key', placeholder: 'AIza...' },
-    { id: 'openrouter', name: 'OpenRouter', key: 'openrouter_key', placeholder: 'sk-or-...' },
-    { id: 'cerebras', name: 'Cerebras', key: 'cerebras_key', placeholder: 'csk_...' },
     { id: 'nvidia', name: 'NVIDIA', key: 'nvidia_key', placeholder: 'nvapi-...' },
-    { id: 'sambanova', name: 'SambaNova', key: 'sambanova_key', placeholder: 'sn-...' },
-    { id: 'openai', name: 'OpenAI', key: 'openai_key', placeholder: 'sk-...' },
   ])
-  const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', openrouter_key:'', nvidia_key:'', cerebras_key:'', sambanova_key:'', openai_key:'' })
+  const [keys, setKeys] = useState({ groq_key:'', gemini_key:'', nvidia_key:'' })
   const keysRef = useRef(keys)
   keysRef.current = keys
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -991,12 +987,9 @@ export default function App() {
   const [connected, setConnected] = useState(false)
   const [thinking, setThinking] = useState(false)
   const [lastError, setLastError] = useState(null)
-  const [mode, setMode] = useState('dost')
-  const [personalities, setPersonalities] = useState([
-    { id: 'dost', label: 'Dost', description: 'Samimi, rahat konusur' },
-    { id: 'is_ortagi', label: 'Is ortagi', description: 'Net, adim adim dusunur' },
-    { id: 'ajan', label: 'Ajan', description: 'Eylem odakli, aracı calistirir' },
-  ])
+  const [effort, setEffort] = useState('orta')
+  const [models, setModels] = useState([])
+  const [selectedModel, setSelectedModel] = useState(null)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [showProjects, setShowProjects] = useState(false)
   const [showTodos, setShowTodos] = useState(false)
@@ -1005,7 +998,6 @@ export default function App() {
   const [attachedImage, setAttachedImage] = useState(null)
   const [attachedPreview, setAttachedPreview] = useState(null)
   const [toast, setToast] = useState(null)
-  const [currentModel, setCurrentModel] = useState('Otomatik')
   const [memoryItems, setMemoryItems] = useState([])
 
   const [conversations, setConversations] = useState(() => {
@@ -1067,21 +1059,13 @@ export default function App() {
   useEffect(() => {
     if (!authUser) return
     let ignored = false
-    authFetch(`${API_URL}/api/personalities`)
-      .then(async r => {
-        const d = await r.json()
-        if (r.ok && d.personalities) {
-          setPersonalities(d.personalities)
-          if (d.active) setMode(d.active)
-        }
-      })
-      .catch(() => {})
     authFetch(`${API_URL}/api/memory`)
       .then(async r => {
         const d = await r.json()
         if (r.ok && Array.isArray(d.items)) setMemoryItems(d.items)
       })
       .catch(() => {})
+    fetchModels()
     return () => { ignored = true }
   }, [authUser])
 
@@ -1271,25 +1255,11 @@ export default function App() {
       }
     }
     appendMessage({ role: 'user', content: finalText, image: imageUrl })
-    wsRef.current.send(JSON.stringify({ type: 'chat', message: attachedImage ? { text: finalText, image: imageUrl } : finalText }))
+    wsRef.current.send(JSON.stringify({ type: 'chat', message: attachedImage ? { text: finalText, image: imageUrl } : finalText, effort }))
     if (typeof overrideText !== 'string') setInput('')
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
-  }
-
-  const handleModeChange = async (value) => {
-    setMode(value)
-    try {
-      const res = await authFetch(`${API_URL}/api/personalities/set`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ personality: value })
-      })
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}))
-        setToast({ message: d.error || 'Mod degistirilemedi.', type: 'error' })
-      }
-    } catch { setToast({ message: 'Sunucuya baglanilamadi.', type: 'error' }) }
   }
 
   const createNewChat = () => {
@@ -1329,6 +1299,45 @@ export default function App() {
     setConnected(false)
     setConversations([{ id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }])
     setActiveConvId(`conv_${Date.now()}`)
+  }
+
+  // ─── MODEL LISTESI (sadece kullanicagimiz saglayicilar: groq, gemini, nvidia) ──
+  const fetchModels = async () => {
+    try {
+      const res = await authFetch(`${API_URL}/api/models`, {
+        method: 'GET', headers: { 'Content-Type': 'application/json' }
+      })
+      const d = await res.json()
+      if (res.ok && d.success && Array.isArray(d.models)) {
+        const allowed = { groq: true, gemini: true, nvidia: true }
+        const list = d.models.filter(m => allowed[m.provider] && m.supports_chat)
+        // Ayni model birden fazla saglayicida varsa bir kez listele, sirala
+        const uniq = []
+        const seen = new Set()
+        for (const m of list) {
+          if (!seen.has(m.name)) { seen.add(m.name); uniq.push(m) }
+        }
+        setModels(uniq)
+      }
+    } catch {}
+  }
+
+  const refreshModels = async () => {
+    try {
+      await authFetch(`${API_URL}/api/models/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    } catch {}
+    await fetchModels()
+  }
+
+  const selectModel = async (m) => {
+    setSelectedModel(m)
+    try {
+      await authFetch(`${API_URL}/api/models/select`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: m.provider, model: m.name })
+      })
+      setToast({ message: `Model secildi: ${m.name}`, type: 'success' })
+    } catch { setToast({ message: 'Model secilemedi.', type: 'error' }) }
   }
 
   if (authChecking) return (
@@ -1462,14 +1471,22 @@ export default function App() {
         <div className="sd-composer-wrap">
           <div className="sd-composer-box">
             <div className="sd-composer-row">
-              <label className="sd-composer-label" style={{ cursor: 'default' }}>Mod</label>
-              <select className="sd-composer-select" value={mode} onChange={e => handleModeChange(e.target.value)}
-                disabled={!connected}>
-                {personalities.map(p => (
-                  <option key={p.id} value={p.id}>{p.label}</option>
+              <label className="sd-composer-label" style={{ cursor: 'default' }}>Güç</label>
+              <select className="sd-composer-select" value={effort} onChange={e => setEffort(e.target.value)} disabled={!connected}>
+                <option value="dusuk">Dusuk (daha kararlı)</option>
+                <option value="orta">Orta</option>
+                <option value="yuksek">Yuksek (daha yaratici)</option>
+              </select>
+              <label className="sd-composer-label" style={{ cursor: 'default', marginLeft: 8 }}>Model</label>
+              <select className="sd-composer-select" value={selectedModel ? selectedModel.name : ''} onChange={e => {
+                const m = models.find(x => x.name === e.target.value)
+                if (m) selectModel(m)
+              }} disabled={!connected || models.length === 0}>
+                <option value="">Otomatik (sistem seçer)</option>
+                {models.map(m => (
+                  <option key={m.name} value={m.name}>{m.name}</option>
                 ))}
               </select>
-              <span className="sd-composer-model">· Model: {currentModel}</span>
             </div>
             {attachedImage && (
               <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>

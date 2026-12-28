@@ -663,10 +663,10 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
 /* ── Toast notifications ── */
 .sd-toast {
   position: fixed;
-  top: 10px;
+  top: 70px; /* under the fixed topbar (56px) so it is never hidden behind it */
   left: 50%;
   transform: translate(-50%, 0);
-  z-index: 50;
+  z-index: 210;
   padding: 10px 16px;
   border-radius: 10px;
   font-size: var(--text-sm);
