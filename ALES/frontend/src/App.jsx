@@ -183,7 +183,7 @@ function SettingsModal({ accessCode, onClose }) {
   const keysRef = useRef(keys)
   keysRef.current = keys
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [currentModel, setCurrentModel] = useState('Otomatik')
+  const [currentModel, setCurrentModel] = useState('')
   const [testResults, setTestResults] = useState([])
   const [testing, setTesting] = useState(false)
   const [personaText, setPersonaText] = useState('')
@@ -242,9 +242,9 @@ function SettingsModal({ accessCode, onClose }) {
         const mdata = await mres.json()
         if (!ignored && mres.ok && mdata.success && mdata.current) {
           const first = Object.values(mdata.current)[0]
-          setCurrentModel(first || 'Otomatik')
+          setCurrentModel(first || '')
         }
-      } catch { if (!ignored) setCurrentModel('Otomatik') }
+      } catch { if (!ignored) setCurrentModel('') }
     }
     loadCurrentModel()
     return () => { ignored = true }
@@ -1482,7 +1482,7 @@ export default function App() {
                 const m = models.find(x => x.name === e.target.value)
                 if (m) selectModel(m)
               }} disabled={!connected || models.length === 0}>
-                <option value="">Otomatik (sistem seçer)</option>
+                <option value="">Model seçin</option>
                 {models.map(m => (
                   <option key={m.name} value={m.name}>{m.name}</option>
                 ))}
