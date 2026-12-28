@@ -260,7 +260,7 @@ async def run_evals():
     print("=" * 60)
 
     # Check for API keys
-    required_keys = ["groq_key", "gemini_key", "openrouter_key"]
+    required_keys = ["groq_key", "gemini_key", "nvidia_key"]
     from security.auth import get_effective_keys
 
     # Create a test session

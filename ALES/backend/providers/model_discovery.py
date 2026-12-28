@@ -3,7 +3,7 @@ providers/model_discovery.py — Automatic model discovery
 
 Fetches each provider's /models list at startup and every 6 hours,
 caches it, filters to chat-capable text models (preferring free ones
-where that can be known, e.g. OpenRouter ":free"), tests each with a
+where that can be known), tests each with a
 tiny request before adoption, and drops models that return 404 or
 "decommissioned".
 
@@ -68,9 +68,8 @@ def _is_chat_model(name: str) -> bool:
 def _is_free(provider: ProviderName, item: dict[str, Any]) -> bool:
     """Decide whether a model is free, where that can be known.
 
-    OpenRouter: ":free" suffix or zero pricing.
-    Other free-tier providers in this registry: assume free.
-    Paid providers (OpenAI): assume not free unless pricing says otherwise.
+    ":free" suffix or zero pricing means free.
+    Providers in this registry (groq, gemini, nvidia): assume free.
     """
     name = item.get("id", "")
     if ":free" in name.lower():
@@ -82,8 +81,7 @@ def _is_free(provider: ProviderName, item: dict[str, Any]) -> bool:
                 return True
         except (ValueError, TypeError):
             pass
-    if provider in (ProviderName.GROQ, ProviderName.CEREBRAS,
-                    ProviderName.SAMBANOVA, ProviderName.NVIDIA,
+    if provider in (ProviderName.GROQ, ProviderName.NVIDIA,
                     ProviderName.GEMINI):
         return True
     return False
@@ -278,8 +276,6 @@ class ModelDiscovery:
 
     def _models_url(self, provider: ProviderName, config: ProviderConfig) -> str:
         base = config.base_url.rstrip("/")
-        if provider == ProviderName.OPENROUTER:
-            return "https://openrouter.ai/api/v1/models"
         return f"{base}/models"
 
     def _parse(self, provider: ProviderName, data: Any) -> list[DiscoveredModel]:

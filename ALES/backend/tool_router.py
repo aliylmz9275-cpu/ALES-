@@ -406,18 +406,10 @@ def task(description: str, prompt: str, session_id: str | None = None) -> str:
             providers = []
             if k := get_provider_key("groq"):
                 providers.append(("groq", AsyncOpenAI(api_key=k, base_url="https://api.groq.com/openai/v1"), "moonshotai/kimi-k2-instruct"))
-            if k := get_provider_key("cerebras"):
-                providers.append(("cerebras", AsyncOpenAI(api_key=k, base_url="https://api.cerebras.ai/v1"), "llama3.1-8b"))
             if k := get_provider_key("gemini"):
                 providers.append(("gemini", AsyncOpenAI(api_key=k, base_url="https://generativelanguage.googleapis.com/v1beta/openai/"), "gemini-2.0-flash"))
-            if k := get_provider_key("openrouter"):
-                providers.append(("openrouter", AsyncOpenAI(api_key=k, base_url="https://openrouter.ai/api/v1"), "qwen/qwen3-72b"))
             if k := get_provider_key("nvidia"):
-                providers.append(("nvidia", AsyncOpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"), "nvidia/llama-3.1-nemotron-70b-instruct"))
-            if k := get_provider_key("sambanova"):
-                providers.append(("sambanova", AsyncOpenAI(api_key=k, base_url="https://api.sambanova.ai/v1"), "Meta-Llama-3.1-70B-Instruct"))
-            if k := get_provider_key("openai"):
-                providers.append(("openai", AsyncOpenAI(api_key=k), "gpt-4o-mini"))
+                providers.append(("nvidia", AsyncOpenAI(api_key=k, base_url="https://integrate.api.nvidia.com/v1"), "nvidia/nemotron-3.5-lightning-30b-a3b"))
 
             if not providers:
                 return "[TASK ERROR] No API key available for sub-agent."

@@ -67,7 +67,7 @@ def sample_keys():
     return {
         "groq_key": "sk-groq-test123456789",
         "gemini_key": "sk-gemini-test123456789",
-        "openrouter_key": "sk-or-test123456789",
+        "elevenlabs_key": "sk-elevenlabs-test123456789",
         "nvidia_key": "sk-nvidia-test123456789",
     }
 

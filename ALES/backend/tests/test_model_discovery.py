@@ -36,27 +36,6 @@ OPENAI_COMPAT_MODELS = {
     ],
 }
 
-OPENROUTER_MODELS = {
-    "data": [
-        {
-            "id": "meta-llama/llama-3.1-70b-instruct:free",
-            "context_length": 131072,
-            "pricing": {"prompt": "0", "completion": "0"},
-        },
-        {
-            "id": "anthropic/claude-3.5-sonnet",
-            "context_length": 200000,
-            "pricing": {"prompt": "0.000003", "completion": "0.000015"},
-        },
-        {
-            "id": "openai/gpt-4o-mini",
-            "context_length": 131072,
-            "pricing": {"prompt": "0.00000015", "completion": "0.0000006"},
-        },
-        {"id": "text-embedding-ada-002", "context_length": 8192},  # excluded
-    ],
-}
-
 GEMINI_MODELS = {
     "models": [
         {"name": "models/gemini-1.5-flash", "inputTokenLimit": 1048576},
@@ -95,27 +74,25 @@ def test_is_chat_model(name, expected):
     assert _is_chat_model(name) is expected
 
 
-def test_is_free_openrouter():
-    item = {"id": "meta-llama/llama-3.1-70b-instruct:free", "pricing": {"prompt": "0", "completion": "0"}}
-    assert _is_free(ProviderName.OPENROUTER, item) is True
+def test_is_free_gemini():
+    item = {"id": "gemini-2.0-flash", "pricing": {"prompt": "0", "completion": "0"}}
+    assert _is_free(ProviderName.GEMINI, item) is True
 
-    item = {"id": "anthropic/claude-3.5-sonnet", "pricing": {"prompt": "0.003", "completion": "0.015"}}
-    assert _is_free(ProviderName.OPENROUTER, item) is False
+    item = {"id": "gemini-1.5-pro", "pricing": {"prompt": "0.003", "completion": "0.015"}}
+    assert _is_free(ProviderName.GEMINI, item) is True
 
 
 def test_is_free_other_providers():
-    # Groq/Cerebras/etc are free-tier providers
+    # Groq/Gemini/NVIDIA are free-tier providers
     assert _is_free(ProviderName.GROQ, {"id": "llama-3.1-8b"}) is True
-    assert _is_free(ProviderName.CEREBRAS, {"id": "llama3.1-8b"}) is True
     assert _is_free(ProviderName.GEMINI, {"id": "gemini-1.5-flash"}) is True
-    # OpenAI is paid unless pricing says zero
-    assert _is_free(ProviderName.OPENAI, {"id": "gpt-4o-mini", "pricing": {"prompt": "0.00015", "completion": "0.0006"}}) is False
+    assert _is_free(ProviderName.NVIDIA, {"id": "nvidia/nemotron-3.5-lightning-30b-a3b"}) is True
 
 
 def test_context_window():
     assert _context_window({"context_length": 131072}, ProviderName.GROQ) == 131072
     assert _context_window({"inputTokenLimit": 1048576}, ProviderName.GEMINI) == 1048576
-    assert _context_window({}, ProviderName.OPENAI) == 4096
+    assert _context_window({}, ProviderName.NVIDIA) == 4096
 
 
 # ─── DISCOVERY TESTS ─────────────────────────────────────────────────
@@ -126,7 +103,7 @@ def _run(coro):
 
 
 def test_fetch_openai_compatible_models():
-    """Groq/Cerebras/NVIDIA/SambaNova use OpenAI-compatible /models."""
+    """Groq, Gemini and NVIDIA use OpenAI-compatible /models."""
     async def run():
         client = _make_client(OPENAI_COMPAT_MODELS)
         discovery = ModelDiscovery()
@@ -156,29 +133,28 @@ def test_fetch_openai_compatible_models():
     _run(run())
 
 
-def test_fetch_openrouter_models():
+def test_fetch_nvidia_models():
     async def run():
-        client = _make_client(OPENROUTER_MODELS)
+        client = _make_client(OPENAI_COMPAT_MODELS)
         discovery = ModelDiscovery()
         discovery._http_client = client
 
         models = await discovery._fetch_provider_models(
-            ProviderName.OPENROUTER,
+            ProviderName.NVIDIA,
             ProviderConfig(
-                name=ProviderName.OPENROUTER,
-                base_url="https://openrouter.ai/api/v1",
-                api_key_env="OPENROUTER_API_KEY",
+                name=ProviderName.NVIDIA,
+                base_url="https://integrate.api.nvidia.com/v1",
+                api_key_env="NVIDIA_NIM_API_KEY",
                 models={},
             ),
         )
         await client.aclose()
 
         names = [m.name for m in models]
-        assert "meta-llama/llama-3.1-70b-instruct:free" in names
-        assert "anthropic/claude-3.5-sonnet" in names
-        assert "text-embedding-ada-002" not in names
-        # Free ones sorted first
-        assert models[0].is_free is True
+        assert "llama-3.1-8b-instant" in names
+        assert "text-embedding-3-small" not in names
+        for m in models:
+            assert m.is_free is True
     _run(run())
 
 

@@ -109,8 +109,7 @@ def _migrate_to_v2():
 
         # Add new columns for encrypted keys
         new_key_columns = [
-            "groq_key_enc", "gemini_key_enc", "openai_key_enc", "elevenlabs_key_enc",
-            "cerebras_key_enc", "sambanova_key_enc", "openrouter_key_enc", "nvidia_key_enc",
+            "groq_key_enc", "gemini_key_enc", "elevenlabs_key_enc", "nvidia_key_enc",
         ]
         for col in new_key_columns:
             try:
@@ -140,19 +139,11 @@ def _migrate_to_v2():
                     access_code_hash TEXT UNIQUE,
                     groq_key TEXT DEFAULT '',
                     gemini_key TEXT DEFAULT '',
-                    openai_key TEXT DEFAULT '',
                     elevenlabs_key TEXT DEFAULT '',
-                    cerebras_key TEXT DEFAULT '',
-                    sambanova_key TEXT DEFAULT '',
-                    openrouter_key TEXT DEFAULT '',
                     nvidia_key TEXT DEFAULT '',
                     groq_key_enc TEXT DEFAULT '',
                     gemini_key_enc TEXT DEFAULT '',
-                    openai_key_enc TEXT DEFAULT '',
                     elevenlabs_key_enc TEXT DEFAULT '',
-                    cerebras_key_enc TEXT DEFAULT '',
-                    sambanova_key_enc TEXT DEFAULT '',
-                    openrouter_key_enc TEXT DEFAULT '',
                     nvidia_key_enc TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -180,11 +171,7 @@ def _migrate_to_v2():
             key_mapping = {
                 "groq_key": "groq_key_enc",
                 "gemini_key": "gemini_key_enc",
-                "openai_key": "openai_key_enc",
                 "elevenlabs_key": "elevenlabs_key_enc",
-                "cerebras_key": "cerebras_key_enc",
-                "sambanova_key": "sambanova_key_enc",
-                "openrouter_key": "openrouter_key_enc",
                 "nvidia_key": "nvidia_key_enc",
             }
             for plain_col, enc_col in key_mapping.items():
@@ -216,13 +203,11 @@ def _migrate_to_v2():
 
 # ─── KEY MANAGEMENT ───
 KEY_COLUMNS = [
-    "groq_key", "gemini_key", "openai_key", "elevenlabs_key",
-    "cerebras_key", "sambanova_key", "openrouter_key", "nvidia_key"
+    "groq_key", "gemini_key", "elevenlabs_key", "nvidia_key"
 ]
 
 ENCRYPTED_KEY_COLUMNS = [
-    "groq_key_enc", "gemini_key_enc", "openai_key_enc", "elevenlabs_key_enc",
-    "cerebras_key_enc", "sambanova_key_enc", "openrouter_key_enc", "nvidia_key_enc"
+    "groq_key_enc", "gemini_key_enc", "elevenlabs_key_enc", "nvidia_key_enc"
 ]
 
 KEY_NAME_MAP = {
@@ -230,16 +215,8 @@ KEY_NAME_MAP = {
     "groq_key": "groq_key",
     "gemini": "gemini_key",
     "gemini_key": "gemini_key",
-    "openai": "openai_key",
-    "openai_key": "openai_key",
     "elevenlabs": "elevenlabs_key",
     "elevenlabs_key": "elevenlabs_key",
-    "cerebras": "cerebras_key",
-    "cerebras_key": "cerebras_key",
-    "sambanova": "sambanova_key",
-    "sambanova_key": "sambanova_key",
-    "openrouter": "openrouter_key",
-    "openrouter_key": "openrouter_key",
     "nvidia": "nvidia_key",
     "nvidia_key": "nvidia_key",
 }

@@ -33,7 +33,7 @@ class TestProfileManager:
         assert loaded["ok"]
         assert loaded["keys"]["groq_key"] == sample_keys["groq_key"]
         assert loaded["keys"]["gemini_key"] == sample_keys["gemini_key"]
-        assert loaded["keys"]["openrouter_key"] == sample_keys["openrouter_key"]
+        assert loaded["keys"]["elevenlabs_key"] == sample_keys["elevenlabs_key"]
         assert loaded["keys"]["nvidia_key"] == sample_keys["nvidia_key"]
 
     def test_profile_access_code_hashed_not_plaintext(self, sample_keys):

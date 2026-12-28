@@ -12,14 +12,10 @@ from enum import Enum
 
 
 class ProviderName(str, Enum):
-    """Supported free providers."""
+    """Supported free providers (sadece groq, gemini, nvidia)."""
     GROQ = "groq"
     GEMINI = "gemini"
-    OPENROUTER = "openrouter"
-    CEREBRAS = "cerebras"
     NVIDIA = "nvidia"
-    SAMBANOVA = "sambanova"
-    OPENAI = "openai"
 
 
 @dataclass(frozen=True)
@@ -128,60 +124,6 @@ GEMINI_MODELS = {
     ),
 }
 
-OPENROUTER_FREE_MODELS = {
-    "qwen/qwen3-72b": ModelCapability(
-        name="qwen/qwen3-72b",
-        context_window=32768,
-        max_output_tokens=8192,
-        rpm_limit=20,
-        tpm_limit=20000,
-        description="Qwen 3 72B - Strong reasoning, free tier",
-    ),
-    "meta-llama/llama-3.1-70b-instruct": ModelCapability(
-        name="meta-llama/llama-3.1-70b-instruct",
-        context_window=128000,
-        max_output_tokens=8192,
-        rpm_limit=20,
-        tpm_limit=20000,
-        description="Llama 3.1 70B via OpenRouter",
-    ),
-    "mistralai/mistral-7b-instruct": ModelCapability(
-        name="mistralai/mistral-7b-instruct",
-        context_window=32768,
-        max_output_tokens=8192,
-        rpm_limit=20,
-        tpm_limit=20000,
-        description="Mistral 7B - Fast, efficient",
-    ),
-    "google/gemma-2-9b-it": ModelCapability(
-        name="google/gemma-2-9b-it",
-        context_window=8192,
-        max_output_tokens=8192,
-        rpm_limit=20,
-        tpm_limit=20000,
-        description="Gemma 2 9B - Google's open model",
-    ),
-}
-
-CEREBRAS_MODELS = {
-    "llama3.1-8b": ModelCapability(
-        name="llama3.1-8b",
-        context_window=8192,
-        max_output_tokens=8192,
-        rpm_limit=60,
-        tpm_limit=100000,
-        description="Llama 3.1 8B - Ultra fast inference",
-    ),
-    "llama3.1-70b": ModelCapability(
-        name="llama3.1-70b",
-        context_window=8192,
-        max_output_tokens=8192,
-        rpm_limit=30,
-        tpm_limit=50000,
-        description="Llama 3.1 70B - Ultra fast inference",
-    ),
-}
-
 NVIDIA_MODELS = {
     "nvidia/nemotron-3.5-lightning-30b-a3b": ModelCapability(
         name="nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -198,48 +140,6 @@ NVIDIA_MODELS = {
         rpm_limit=60,
         tpm_limit=100000,
         description="Nemotron 3 Ultra 550B - Yuksek kalite NVIDIA modeli",
-    ),
-}
-
-SAMBANOVA_MODELS = {
-    "Meta-Llama-3.1-70B-Instruct": ModelCapability(
-        name="Meta-Llama-3.1-70B-Instruct",
-        context_window=8192,
-        max_output_tokens=4096,
-        rpm_limit=100,
-        tpm_limit=100000,
-        description="Llama 3.1 70B - SambaNova fast inference",
-    ),
-    "Meta-Llama-3.1-8B-Instruct": ModelCapability(
-        name="Meta-Llama-3.1-8B-Instruct",
-        context_window=8192,
-        max_output_tokens=4096,
-        rpm_limit=100,
-        tpm_limit=100000,
-        description="Llama 3.1 8B - SambaNova fast inference",
-    ),
-}
-
-OPENAI_MODELS = {
-    "gpt-4o-mini": ModelCapability(
-        name="gpt-4o-mini",
-        context_window=128000,
-        max_output_tokens=16384,
-        rpm_limit=500,
-        tpm_limit=200000,
-        cost_per_million_in=0.15,
-        cost_per_million_out=0.60,
-        description="GPT-4o Mini - Cost effective",
-    ),
-    "gpt-4o": ModelCapability(
-        name="gpt-4o",
-        context_window=128000,
-        max_output_tokens=16384,
-        rpm_limit=500,
-        tpm_limit=200000,
-        cost_per_million_in=2.50,
-        cost_per_million_out=10.00,
-        description="GPT-4o - Flagship model",
     ),
 }
 
@@ -260,44 +160,12 @@ PROVIDER_CONFIGS: dict[ProviderName, ProviderConfig] = {
         models=GEMINI_MODELS,
         default_model="gemini-2.0-flash",
     ),
-    ProviderName.OPENROUTER: ProviderConfig(
-        name=ProviderName.OPENROUTER,
-        base_url="https://openrouter.ai/api/v1",
-        api_key_env="OPENROUTER_API_KEY",
-        models=OPENROUTER_FREE_MODELS,
-        default_model="qwen/qwen3-72b",
-        extra_headers={
-            "HTTP-Referer": "https://github.com/ales-code",
-            "X-Title": "ALES Code",
-        },
-    ),
-    ProviderName.CEREBRAS: ProviderConfig(
-        name=ProviderName.CEREBRAS,
-        base_url="https://api.cerebras.ai/v1",
-        api_key_env="CEREBRAS_API_KEY",
-        models=CEREBRAS_MODELS,
-        default_model="llama3.1-8b",
-    ),
     ProviderName.NVIDIA: ProviderConfig(
         name=ProviderName.NVIDIA,
         base_url="https://integrate.api.nvidia.com/v1",
         api_key_env="NVIDIA_NIM_API_KEY",
         models=NVIDIA_MODELS,
         default_model="nvidia/nemotron-3.5-lightning-30b-a3b",
-    ),
-    ProviderName.SAMBANOVA: ProviderConfig(
-        name=ProviderName.SAMBANOVA,
-        base_url="https://api.sambanova.ai/v1",
-        api_key_env="SAMBANOVA_API_KEY",
-        models=SAMBANOVA_MODELS,
-        default_model="Meta-Llama-3.1-70B-Instruct",
-    ),
-    ProviderName.OPENAI: ProviderConfig(
-        name=ProviderName.OPENAI,
-        base_url="https://api.openai.com/v1",
-        api_key_env="OPENAI_API_KEY",
-        models=OPENAI_MODELS,
-        default_model="gpt-4o-mini",
     ),
 }
 
@@ -387,20 +255,12 @@ def get_registry() -> ProviderRegistry:
 LEGACY_KEY_MAP = {
     "groq_key": ProviderName.GROQ,
     "gemini_key": ProviderName.GEMINI,
-    "openrouter_key": ProviderName.OPENROUTER,
-    "cerebras_key": ProviderName.CEREBRAS,
     "nvidia_key": ProviderName.NVIDIA,
-    "sambanova_key": ProviderName.SAMBANOVA,
-    "openai_key": ProviderName.OPENAI,
 }
 
 # Default models for backwards compatibility
 DEFAULT_MODELS = {
     ProviderName.GROQ: "moonshotai/kimi-k2-instruct",
     ProviderName.GEMINI: "gemini-2.0-flash",
-    ProviderName.OPENROUTER: "qwen/qwen3-72b",
-    ProviderName.CEREBRAS: "llama3.1-8b",
     ProviderName.NVIDIA: "nvidia/nemotron-3.5-lightning-30b-a3b",
-    ProviderName.SAMBANOVA: "Meta-Llama-3.1-70B-Instruct",
-    ProviderName.OPENAI: "gpt-4o-mini",
 }

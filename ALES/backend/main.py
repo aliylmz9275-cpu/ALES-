@@ -1210,7 +1210,7 @@ ALLOWED_CONFIG_FIELDS = {
     # Mode / personality configuration
     "mode", "modes", "personality",
     # Provider API keys (these are stored per-session, not in global config)
-    "groq_key", "cerebras_key", "gemini_key", "sambanova_key", "openrouter_key", "nvidia_key", "elevenlabs_key", "openai_key",
+    "groq_key", "gemini_key", "nvidia_key", "elevenlabs_key",
     # Council configuration
     "council",
     # Big ALES configuration

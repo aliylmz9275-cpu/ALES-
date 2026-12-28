@@ -185,7 +185,7 @@ def load_config() -> dict:
         if f.exists():
             try: return json.loads(f.read_text(encoding='utf-8'))
             except: pass
-    return {'groq_key': '', 'cerebras_key': '', 'gemini_key': '', 'sambanova_key': '', 'openrouter_key': '', 'nvidia_key': ''}
+    return {'groq_key': '', 'gemini_key': '', 'nvidia_key': ''}
 
 
 def get_provider_keys() -> dict[str, str]:
@@ -220,11 +220,7 @@ def get_provider_keys() -> dict[str, str]:
 DEFAULT_FALLBACK_MODELS: dict[str, list[str]] = {
     "groq": ["llama-3.1-8b-instant"],
     "gemini": ["gemini-1.5-flash"],
-    "openrouter": ["meta-llama/llama-3.1-70b-instruct"],
-    "cerebras": ["llama3.1-8b"],
     "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b"],
-    "sambanova": ["Meta-Llama-3.1-8B-Instruct"],
-    "openai": ["gpt-4o-mini"],
 }
 
 
@@ -330,8 +326,8 @@ print(f"[CONFIG] AppData klasoru: {APPDATA}")
 # config.json > models > <katman> > model alanina) yaz.
 #
 # 2026-08-26 durumu:
-#   code   ESKIDEN qwen/qwen-2.5-coder-32b-instruct -> OpenRouter
-#          katalogunda ARTIK YOK (dogrulandi: openrouter.ai/api/v1/models).
+#   code   ESKIDEN qwen/qwen-2.5-coder-32b-instruct (kaldirildi; artık desteklemiyoruz)
+#          Yerine ayni saticinin guncel orta boy modeli konuldu.
 #          Yerine ayni saticinin guncel orta boy modeli konuldu. Koda ozel
 #          alternatifler de katalogda mevcut: kwaipilot/kat-coder-pro-v2.5,
 #          bytedance-seed/seed-2.0-code.
@@ -340,12 +336,12 @@ print(f"[CONFIG] AppData klasoru: {APPDATA}")
 #          erisilemedigi icin DOGRULANAMADI, bu yuzden DOKUNULMADI.
 #          Calisip calismadigini /test-models soyler.
 DEFAULT_MODELS = {
-    "fast":         {"provider": "cerebras",   "model": "gpt-oss-120b"},
-    "fallback":     {"provider": "groq",       "model": "openai/gpt-oss-120b"},
-    "vision":       {"provider": "gemini",     "model": "gemini-3.8-flash"},
-    "code":         {"provider": "openrouter", "model": "qwen/qwen3.8-27b"},
-    "unrestricted": {"provider": "nvidia",     "model": "deepseek-ai/deepseek-v4-pro"},
-    "heavy":        {"provider": "gemini",     "model": "gemini-3.8-flash"},
+    "fast":         {"provider": "groq",    "model": "openai/gpt-oss-120b"},
+    "fallback":     {"provider": "groq",    "model": "llama-3.1-8b-instant"},
+    "vision":       {"provider": "gemini",  "model": "gemini-2.0-flash"},
+    "code":         {"provider": "groq",    "model": "openai/gpt-oss-120b"},
+    "unrestricted": {"provider": "nvidia",  "model": "nvidia/nemotron-3.5-lightning-30b-a3b"},
+    "heavy":        {"provider": "gemini",  "model": "gemini-2.0-flash"},
 }
 
 # ─── HEAVY-ONLY KATMAN KAPISI ──────────────────────────────────────────
@@ -385,10 +381,10 @@ HEAVY_ONLY_LAYERS = frozenset({"heavy"})
 #
 # Kademelendirme KORUNDU (fast < fallback < vision < code < unrestricted
 # < heavy), sadece gercekci taban degerlere cekildi. Sicak baglantida
-# (surec icindeki ikinci ve sonraki cagrilar) Cerebras zaten ~0.3-0.8s'de
+# (surec icindeki ikinci ve sonraki cagrilar) bu degerler ~0.3-0.8s'de
 # aciliyor; bu degerler ust sinir, beklenen sure degil.
 DEFAULT_TIMEOUTS = {
-    "fast_s": 12.0,         # Cerebras -> bu sureyi asarsa Groq'a duş
+    "fast_s": 12.0,         # bu sureyi asarsa Groq'a duş
     "fallback_s": 20.0,     # Groq
     "vision_s": 25.0,       # Gemini Flash (gorsel — resim yuklemesi yavas)
     "code_s": 45.0,         # Qwen Coder (kod/plan)
@@ -400,7 +396,7 @@ DEFAULT_TIMEOUTS = {
 # KRITIK — ikinci ariza sebebi. model_router varsayilan olarak her katmana
 # max_tokens=4096 gonderiyordu. Ama max_tokens BAGLAM PENCERESINDEN
 # REZERVE EDILIR: saglayici "istem + max_tokens <= pencere" kuralini
-# uygular. Cerebras'in ucretsiz katmaninda llama-3.3-70b penceresi 8192
+# uygular. bu ucretsiz katmanda penceresi 8192
 # token; 4096'si ciktiya ayrilinca ISTEME sadece ~4096 token kalir. Yukaridaki
 # istem (sistem + hafiza + ~35 arac semasi) bunu rahatca asiyor -> saglayici
 # ZAMAN ASIMI DEGIL, aninda 400 "context length exceeded" donuyor.
@@ -415,7 +411,7 @@ DEFAULT_TIMEOUTS = {
 # _is_context_error + kucultup tekrar deneme devreye girer (o kod, bu
 # tahminlerin yanlis oldugu saglayicilar icin guvenlik agi).
 DEFAULT_MAX_OUT = {
-    "fast_s": 1024,         # Cerebras ucretsiz: 8192 pencere
+    "fast_s": 1024,         # 8192-token pencere
     "fallback_s": 2048,     # Groq: 128k pencere ama TPM sinirlari dar
     "vision_s": 2048,
     "code_s": 4096,         # kod uretimi uzun olabilir
@@ -426,10 +422,8 @@ DEFAULT_MAX_OUT = {
 # config.json anahtari -> ortam degiskeni. Key config'de yoksa env'e bakilir
 # (cloud/CI'da .env veya panel env'inden gelir; repo'ya yazilmasi sart degil).
 _ENV_KEY_MAP = {
-    "groq_key": "GROQ_API_KEY", "cerebras_key": "CEREBRAS_API_KEY",
-    "gemini_key": "GEMINI_API_KEY", "openrouter_key": "OPENROUTER_API_KEY",
-    "nvidia_key": "NVIDIA_API_KEY", "sambanova_key": "SAMBANOVA_API_KEY",
-    "elevenlabs_key": "ELEVENLABS_API_KEY", "openai_key": "OPENAI_API_KEY",
+    "groq_key": "GROQ_API_KEY", "gemini_key": "GEMINI_API_KEY",
+    "nvidia_key": "NVIDIA_API_KEY", "elevenlabs_key": "ELEVENLABS_API_KEY",
 }
 
 def get_key(name: str) -> str:
@@ -450,7 +444,7 @@ def get_key(name: str) -> str:
 # olarak kabul etmez -> her cagri 401. Sonucu dort yerde birden goruluyordu:
 #   1) model_router vision katmani (25s butcesini bosa yakiyordu)
 #   2) multi_agent._call_gemini — main.py'nin ILK duz-metin yedegi; bu
-#      yuzden zincir duştugunde cevap hep SambaNova/OpenRouter'dan geliyordu
+#      yuzden zincir duştugunde cevap hep bir yedek saglayicidan geliyordu
 #   3) model_registry'nin Gemini yoklamasi -> surekli ERROR
 #   4) uzun donem hafiza gomme (LTM) -> yerel gomucuye duşuyordu
 #
@@ -523,7 +517,7 @@ DEFAULT_MODE = "auto"
 DEFAULT_MODES = {
     "task": {
         "label": "Task",
-        "description": "Maksimum hiz. Sadece Cerebras + Groq (kucuk/hizli modeller).",
+        "description": "Maksimum hiz. Sadece Groq + Gemini + NVIDIA (kucuk/hizli modeller).",
         "chain": ["fast", "fallback"],
         "vision": "vision", "code": "code",
         "fast_path": True, "multi": False, "unrestricted": False,
@@ -1142,7 +1136,7 @@ HOOKS SYSTEM
 ═══════════════════════════════════════════════════════════════
 FREE PROVIDER ENGINE
 ═══════════════════════════════════════════════════════════════
-- 7 free providers: Groq, Gemini, OpenRouter, NVIDIA, Cerebras, SambaNova, OpenAI
+- 3 free providers: Groq, Gemini, NVIDIA
 - Circuit breaker + rate limiting + automatic failover
 - Token counting with tiktoken + context management
 - Model routing by task type (fast/heavy/council/big_ales)

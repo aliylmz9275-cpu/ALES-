@@ -28,6 +28,13 @@ Son doğrular (tüm yeşil):
 - JWT gizli anahtarı kalıcı; oturumlar `save_session` sonrası kalıcı
 - `get_effective_keys` ölü/eksik oturumda env anahtarlarına düşüyor
 
+## Derinleme (bu oturum)
+
+- `profile_manager.py`/`db.py` anahtar şeması sadece groq/gemini/elevenlabs/nvidia'ye indirgildi (openai/cerebras/sambanova/openrouter sütunları kaldırıldı)
+- `cost_tracker.py` ve `eval.py` dropped-provider kayıtları temizlendi
+- Yorum/dokümantasyon artık-only-3-sağlayıcı olarak guncellendi
+- Tüm bu degisikliklerle `pytest tests/` 205 passed, frontend build yeşil
+
 ## Bozulmuş / eksik (broken)
 
 - Yok (tüm bilinen hatalar düzeltilip doğrulandı).

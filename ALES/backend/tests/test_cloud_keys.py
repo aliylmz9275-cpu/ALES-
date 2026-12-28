@@ -14,8 +14,8 @@ def test_get_effective_keys_falls_back_to_env(monkeypatch):
     from security.auth import create_session, delete_session, get_effective_keys
 
     monkeypatch.setenv("GROQ_API_KEY", "sk-cloud-test-groq-0000000000")
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
 
     session_id = create_session(
         user_id="test_user_cloud",
@@ -28,8 +28,8 @@ def test_get_effective_keys_falls_back_to_env(monkeypatch):
         keys = get_effective_keys(session_id)
         assert keys.get("groq_key") == "sk-cloud-test-groq-0000000000"
         # Missing keys are simply absent from the dict
-        assert "cerebras_key" not in keys
         assert "gemini_key" not in keys
+        assert "nvidia_key" not in keys
     finally:
         delete_session(session_id)
 
@@ -41,7 +41,7 @@ def test_create_session_router_uses_env_keys(monkeypatch):
     from providers.router import LLMRouter, ProviderName
 
     monkeypatch.setenv("GROQ_API_KEY", "sk-cloud-test-groq-0000000000")
-    monkeypatch.setenv("CEREBRAS_API_KEY", "sk-cloud-test-cerebras-0000000000")
+    monkeypatch.setenv("NVIDIA_API_KEY", "sk-cloud-test-nvidia-0000000000")
 
     # Avoid AsyncOpenAI (openai/httpx version mismatch in this env) — stand in
     # for real provider clients so we can assert which keys reach the router.
@@ -51,7 +51,7 @@ def test_create_session_router_uses_env_keys(monkeypatch):
         captured["keys"] = dict(keys)
         return [
             types.SimpleNamespace(provider=ProviderName.GROQ),
-            types.SimpleNamespace(provider=ProviderName.CEREBRAS),
+            types.SimpleNamespace(provider=ProviderName.NVIDIA),
         ]
 
     monkeypatch.setattr(LLMRouter, "_create_clients_for_keys", fake_create_clients_for_keys)
@@ -67,9 +67,9 @@ def test_create_session_router_uses_env_keys(monkeypatch):
         router = asyncio.run(_create_session_router(session_id))
         # Env keys reached the router builder (not empty -> not global fallback)
         assert captured["keys"].get("groq_key") == "sk-cloud-test-groq-0000000000"
-        assert captured["keys"].get("cerebras_key") == "sk-cloud-test-cerebras-0000000000"
+        assert captured["keys"].get("nvidia_key") == "sk-cloud-test-nvidia-0000000000"
         assert "groq" in router.providers
-        assert "cerebras" in router.providers
+        assert "nvidia" in router.providers
     finally:
         delete_session(session_id)
 
@@ -79,11 +79,11 @@ def test_get_effective_keys_dead_session_falls_back_to_env(monkeypatch):
     from security.auth import get_effective_keys
 
     monkeypatch.setenv("GROQ_API_KEY", "sk-cloud-test-groq-dead-0000000000")
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
 
     keys = get_effective_keys("definitely-dead-session-id")
     assert keys.get("groq_key") == "sk-cloud-test-groq-dead-0000000000"
-    assert "cerebras_key" not in keys
+    assert "nvidia_key" not in keys
 
 
 def test_get_provider_keys_only_returns_usable(monkeypatch):
@@ -91,9 +91,9 @@ def test_get_provider_keys_only_returns_usable(monkeypatch):
     import config_manager
 
     monkeypatch.setenv("GROQ_API_KEY", "sk-cloud-test-groq-0000000000")
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
 
     keys = config_manager.get_provider_keys()
     assert "groq_key" in keys
-    assert "cerebras_key" not in keys
+    assert "nvidia_key" not in keys
     assert keys["groq_key"] == "sk-cloud-test-groq-0000000000"

@@ -29,25 +29,8 @@ MODEL_PRICING = {
     "gemini-1.5-flash": {"input": 0.075, "output": 0.30},
     "gemini-1.5-pro": {"input": 1.25, "output": 5.00},
 
-    # OpenRouter
-    "qwen/qwen3-72b": {"input": 0.15, "output": 0.60},
-    "anthropic/claude-3.5-sonnet": {"input": 3.00, "output": 15.00},
-    "openai/gpt-4o": {"input": 2.50, "output": 10.00},
-    "openai/gpt-4o-mini": {"input": 0.15, "output": 0.60},
-
     # NVIDIA
     "nvidia/llama-3.1-nemotron-70b-instruct": {"input": 0.0, "output": 0.0},
-
-    # Cerebras
-    "llama3.1-8b": {"input": 0.0, "output": 0.0},
-
-    # SambaNova
-    "Meta-Llama-3.1-70B-Instruct": {"input": 0.0, "output": 0.0},
-
-    # OpenAI
-    "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-    "gpt-4o": {"input": 2.50, "output": 10.00},
-    "gpt-3.5-turbo": {"input": 0.50, "output": 1.50},
 }
 
 

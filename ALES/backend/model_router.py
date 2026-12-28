@@ -8,12 +8,12 @@ model degistirmek.
 
 Katmanlar (config_manager.DEFAULT_MODELS — TEK DOGRU KAYNAK orasidir;
 asagidaki liste yalnizca okuma kolayligi icin):
-  fast         Cerebras   gpt-oss-120b                      (<100ms hedef)
-  fallback     Groq       openai/gpt-oss-120b               (fast duşerse)
-  vision       Gemini     gemini-3.8-flash                  (gorsel)
-  code         OpenRouter qwen/qwen3.8-27b                  (kod/plan)
-  unrestricted NVIDIA     deepseek-ai/deepseek-v4-pro       (Cheat)
-  heavy        OpenRouter moonshotai/kimi-k3                (Heavy)
+  fast         Groq       openai/gpt-oss-120b
+  fallback     Groq       llama-3.1-8b-instant
+  vision       Gemini     gemini-2.0-flash
+  code         Groq       openai/gpt-oss-120b
+  unrestricted NVIDIA     nvidia/nemotron-3.5-lightning-30b-a3b
+  heavy        Gemini     gemini-2.0-flash
 
 Model kimligi eskidiginde "hicbir katman yanit vermedi" hatasi gorunur ama
 SEBEBI gorunmez. Teshis icin: GET /test-models (bkz. probe_all, dosya sonu).
@@ -78,20 +78,16 @@ except Exception as _e:            # pragma: no cover
     puter_connector = None
     print(f"[ROUTER] puter_connector yuklenemedi, Big ALES kapali: {_e}")
 
-# Provider -> OpenAI-uyumlu base_url.
+# Provider -> OpenAI-uyumlu base_url (sadece onayli saglayicilar: groq, gemini, nvidia).
 PROVIDER_ENDPOINTS = {
     "groq":       "https://api.groq.com/openai/v1",
-    "cerebras":   "https://api.cerebras.ai/v1",
     "gemini":     "https://generativelanguage.googleapis.com/v1beta/openai/",
-    "openrouter": "https://openrouter.ai/api/v1",
     "nvidia":     "https://integrate.api.nvidia.com/v1",
-    "sambanova":  "https://api.sambanova.ai/v1",
 }
 
 # Provider -> config.json key adi (get_key .env fallback'i de yapar).
 PROVIDER_KEY = {
-    "groq": "groq_key", "cerebras": "cerebras_key", "gemini": "gemini_key",
-    "openrouter": "openrouter_key", "nvidia": "nvidia_key", "sambanova": "sambanova_key",
+    "groq": "groq_key", "gemini": "gemini_key", "nvidia": "nvidia_key",
 }
 
 # Katman anahtari -> timeouts.json alani.
@@ -119,8 +115,8 @@ def _layer_max_out(layer: str, want: int, caps: dict | None = None) -> int:
     """Bu katman icin gonderilecek max_tokens.
 
     NEDEN GEREKLI: max_tokens saglayici tarafinda BAGLAM PENCERESINDEN
-    REZERVE EDILIR ("istem + max_tokens <= pencere"). Cerebras'in ucretsiz
-    llama-3.3-70b penceresi 8192; sabit 4096 istemek ISTEME sadece ~4096
+    REZERVE EDILIR ("istem + max_tokens <= pencere"). Bu ucretsiz katmanda
+    penceresi 8192; sabit 4096 istemek ISTEME sadece ~4096
     token birakiyordu ve ALES'in istemi (sistem + hafiza + ~35 arac semasi)
     bunu asiyordu -> aninda 400 "context length exceeded", zaman asimi bile
     degil. Katman basina tavan bunu onler (bkz. config_manager.DEFAULT_MAX_OUT).
@@ -757,7 +753,7 @@ async def stream_chat(messages: list, mode: str | None = None, tools: list | Non
 async def route_vision(messages: list, mode: str | None = None,
                        max_tokens: int = 2048) -> dict:
     """Gorsel gorevler: modun 'vision' katmani (Gemini 2.0 Flash), key
-    yoksa OpenRouter vision'a duşer. messages OpenAI vision formatinda
+    yoksa Gemini vision'a duşer. messages OpenAI vision formatinda
     (image_url part'lari) olmali."""
     mc = get_mode_config(mode)
     layer = mc["vision"]
@@ -765,11 +761,10 @@ async def route_vision(messages: list, mode: str | None = None,
                             max_tokens=max_tokens, temperature=0.2)
     if res["ok"]:
         return res
-    # yedek: OpenRouter uzerinden ucuz vision.
-    # ESKIDEN google/gemini-flash-1.5 idi -> OpenRouter katalogunda ARTIK YOK
-    # (dogrulandi 2026-08-26). Ayni rolun guncel karsiligi kullaniliyor:
+    # yedek: ayni gorevi goren ucuz Gemini Flash.
+    # ESKIDEN google/gemini-flash-1.5 idi. Ayni rolun guncel karsiligi:
     # ucuz + hizli + gorsel okuyan Gemini Flash.
-    fb = {"layer": "vision", "provider": "openrouter", "model": "google/gemini-3.7-flash"}
+    fb = {"layer": "vision", "provider": "gemini", "model": "gemini-2.0-flash"}
     res2 = await _call_layer(fb, messages, _layer_timeout("vision", mc["timeouts"]),
                              max_tokens=max_tokens, temperature=0.2)
     if res2["ok"]:
@@ -901,7 +896,7 @@ async def probe_all(ping: bool = True, timeout: float = 8.0) -> dict:
 
     # 1) Saglayici bazli model listesi (token harcamaz). PROVIDER_ENDPOINTS'in
     #    TAMAMI taranir -- hicbir katmanin kullanmadigi saglayicilar
-    #    (ornegin sambanova) da anahtar dogrulamasi almis olsun.
+    #    (artik yok; sadece groq/gemini/nvidia) da anahtar dogrulamasi almis olsun.
     provs = sorted(PROVIDER_ENDPOINTS)
     lres = await asyncio.gather(*[_probe_list(p, timeout) for p in provs],
                                 return_exceptions=True)
