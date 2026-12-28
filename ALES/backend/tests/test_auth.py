@@ -272,8 +272,8 @@ class TestWebSocketAuth:
             with pytest.raises(Exception):
                 ws.receive_json()
 
-    def test_websocket_with_session_id(self, sample_profile_data):
-        from profile_manager import save_profile
+    def test_websocket_with_session_id(self, sample_profile_data, monkeypatch):
+        from profile_manager import save_profile, load_profile
         from security.auth import create_session
 
         save_profile(
@@ -283,15 +283,26 @@ class TestWebSocketAuth:
         )
 
         # Create session manually
-        from profile_manager import load_profile
         profile = load_profile(sample_profile_data["access_code"])
         session_id = create_session(
             user_id=f"user_{profile['id']}",
             access_code_hash=profile["access_code_hash"],
             profile_name=profile["name"],
-            encrypted_keys=profile.get("keys", {}),
+            encrypted_keys=profile.get("encrypted_keys", {}),
             cwd="/tmp"
         )
+
+        import main
+
+        # Replace run_agent with a fast fake: yields one response then ends.
+        # Mirrors the pattern in tests/test_ws_chat_no_hang.py so the websocket
+        # round-trip is deterministic and can never hang, with no live backend,
+        # external network, or API keys required.
+        async def fake_run_agent(user_message, ws=None, conversation_history=None,
+                                 session_id=None, conn_state=None, image=None):
+            yield {"type": "response", "content": "Merhaba! Size nasıl yardımcı olabilirim?"}
+
+        monkeypatch.setattr(main, "run_agent", fake_run_agent)
 
         from fastapi.testclient import TestClient
 
@@ -301,16 +312,17 @@ class TestWebSocketAuth:
         with client.websocket_connect(f"/ws?session_id={session_id}") as ws:
             ws.send_json({"type": "chat", "message": "Hello"})
 
-            # Should receive events
-            events = []
-            for _ in range(5):
-                try:
-                    events.append(ws.receive_json())
-                except:
+            # Wait for a terminal event (response or error), bounded so it cannot hang.
+            terminal = None
+            for _ in range(20):
+                evt = ws.receive_json()
+                if evt.get("type") in ("response", "error"):
+                    terminal = evt
                     break
 
-            types = [e.get("type") for e in events]
-            assert "thinking" in types or "response" in types
+            assert terminal is not None, "websocket chat hung: no terminal event"
+            assert terminal["type"] == "response"
+            assert isinstance(terminal.get("content", ""), str) and terminal["content"].strip()
 
 
 if __name__ == "__main__":

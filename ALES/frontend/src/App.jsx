@@ -155,7 +155,7 @@ function LoginScreen({ onAuthenticated }) {
           </div>
         )}
         {error && <div className="sd-badge-error">{error}</div>}
-        <button type="submit" className="sd-btn sd-btn-primary" disabled={loading || !accessCode.trim()} style={{ width: '100%' }}>
+        <button type="submit" className="sd-btn sd-btn-primary" disabled={loading} style={{ width: '100%' }}>
           {loading ? 'İşlem yapılıyor…' : mode === 'login' ? 'Giriş yap' : 'Kod oluştur'}
         </button>
         <button type="button" className="sd-btn sd-btn-ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}

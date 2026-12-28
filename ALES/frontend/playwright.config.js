@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests',
+  testTimeout: 60000,
   // Backend (8000) and vite dev server (5173) are started separately.
   use: {
     baseURL: 'http://localhost:5173',

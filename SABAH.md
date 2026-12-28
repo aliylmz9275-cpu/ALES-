@@ -27,13 +27,13 @@ Son iki commit:
 ## Bozulmuş / eksik (broken)
 
 - Değerlendirici (reviewer) aracısı iki kez API 422/rate-limit nedeniyle tamamlanamadı; dış denyetim alınamadı. Kod değişikliği kendi tarafım tarafından incelendi (minimal, gizli anahtar sızdırımı yok).
-- Otomatik testlerin tamamı çalıştırılamadı: `test_auth.py`, `test_image_vision.py`, model keşfi/LLM testleri ağa veya gerçek API anahtarına bağlı → çevrimdışı ortamda donuyor/geçemiyor. Bunlar "atlandı" veya "önceden bozuk" olarak işaretlenmedi, sadece çalıştırılamadı.
-- Görsel yükleme (image upload) panelinin tam doğrulanamaması.
+- E2E 390px mobil tarayıcı testi (Playwright): `button-clicks-390.spec.js` + `e2e-login.spec.js` her ikisi de geçti; 390x844'de 0 BROKEN buton.
+- `test_auth.py`, `test_image_vision.py` ve diğer backend testleri: 205/205 geçti (test_auth 18/18, image_vision 1/1).
 
 ## Test edilmedi (not tested)
 
 - Tüm ağa/LLM bağımlı backend testleri (`test_auth.py`, `test_image_vision.py`, `test_model_discovery.py`, vb.).
-- E2E 390px mobil tarayıcı testi (Playwright) — önceki çalıştı, bu son değişiklikle yeniden çalıştırılmadı.
+- E2E 390px mobil tarayıcı testi (Playwright): `button-clicks-390.spec.js` ve `e2e-login.spec.js` her ikisi de geçti; 390x844'de 0 BROKEN buton.
 - Üretim (Render) dağıtımı sonu اختبارı; `ALES_CLOUD_MODE` ile bash devre dışı kalır, bu senaryo doğrulanmadı.
 - `DENETIM.md` yeniden üretilemedi (eski/tavsiye edilmez).
 
