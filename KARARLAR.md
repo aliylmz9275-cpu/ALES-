@@ -64,8 +64,10 @@ Bu dosya, kullanıcının açıkça istemediği ama benim (Claude) ufak ayrıcal
 **Karar:** Her birini test et; çalışmayanı 05:30 itibarıyla UI'dan kaldır (settings/mod seçicisi ve ilgili panellerden). Silme, sadece gizle.
 
 ### T-7: Eski API anahtarları git geçmişinde hâlâ var
-**Tahmin:** 3d625ba commit'inde dosyaların içerisindeki gerçek anahtarlar "[REDACTED — revoked]" yapıldı ama git geçmişinde hâlâ var (CLAUDE_CONTEXT.md, PHASE4_REPORT.md/json, phase4_report.py).
-**Karar:** Bu iş bu turda yapılmayabilir (git filter-repo/BFG gerekli, zaman alıp geçmişi bozar). KARARLAR'da not altına al, era başına yaz, çözüm "sonraki tur" olarak işaretle. Şuan için repoda yeni anahtar Yok.
+
+**Durum: ÇÖZÜLDÜ (bu oturum).** Tüm git geçmişi (122 commit, `git log -p --all`, `git log -S`) ve çalışma ağacı (226 takip edilen metin dosyası) taranıyor; hiçbir gerçek canlı API anahtarı, şifre, token veya özel anahtar bulunamadı. Tek eşleşme `ALES/backend/tests/test_agent_loop.py`'deki test fixtrudur: `cfg["gemini_key"] = "ya29.a0AfH6SMC..."` — maskingli, "OAuth token prefix" yorumlu ve `credential_problems()` doğrulayıcısının OAuth jetonunu Gemini anahtarı olarak reddettiğini test eden amaçlı bir örnek. Gerçek anahtar yok. `git filter-repo`/BFG gerekli değil, geçmiş yeniden yazılmayacak. Repoda yeni anahtar yok.
+
+Önceki tahmin (3d625ba, "[REDACTED — revoked]") geçersiz sayılır: tarama buna işaret etmedi.
 
 ### T-8: Bash tool ve /proc environ sızdırması
 **Tahmin:** `tool_router.py`'deki `bash()` zaten `ALES_CLOUD_MODE` tarafından engelleniyor (önceki tur). Kullanıcının bildirdiği sızdırma daha önce düzeltildi; doğrulanacak (test_bash_env_leak.py).

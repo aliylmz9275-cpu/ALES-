@@ -34,6 +34,7 @@ Son doğrular (tüm yeşil):
 - `cost_tracker.py` ve `eval.py` dropped-provider kayıtları temizlendi
 - Yorum/dokümantasyon artık-only-3-sağlayıcı olarak guncellendi
 - Tüm bu degisikliklerle `pytest tests/` 205 passed, frontend build yeşil
+- T-7 çözüldü: tüm git geçmişi (122 commit) gizli-anahtar taraması yapıldı; geçmişte gerçek canlı API anahtarı/token bulunamadı, `git filter-repo`/BFG gerekli değil, geçmiş yazılmadı
 
 ## Bozulmuş / eksik (broken)
 

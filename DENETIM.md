@@ -24,6 +24,6 @@ Branch: `termux`. Push origin/termux'e son dogrulamadan sonra yapilacak.
 | — | Tüm test dosyaları tek seferde çalıştırma | works | `pytest tests/` tek komutta 205 passed (önceki not: 600s sınırından dolayı not tested idi) |
 | — | Render (üretim) dağıtımı | not tested | `npm ci` + `npm run build` yerelde geçti (`eslint ^9.39.0`, `package-lock.json` güncellendi); Render'da tekrar denenmeli |
 | — | Görsel yükleme paneli tarayıcı üzerinden (390px) | works | `POST /api/uploads` + `route_vision` backend testi geçti; `tests/e2e/image-upload-390.spec.js` ile tarayıcı üzerinden kayit/giris, resim ekleme ve preview dogrulandi (konsol/sayfa hatasi yok). |
-| — | Gizli anahtar sızdırımı | works | diff incelendi; repoda yeni anahtar yok, eski anahtarlar redact edildi (git geçmişi ayrı konu: T-7, KARARLAR.md) |
+| — | Gizli anahtar sızdırımı | works | diff incelendi; repoda yeni anahtar yok, eski anahtarlar redact edildi. **T-7 çözüldü: tüm git geçmişi (122 commit, `git log -p --all`, `git log -S`) taranıyor; geçmişte hiçbir gerçek canlı API anahtarı/token bulunamadı (tek eşleşme test_agent_loop.py'deki maskingli OAuth-prefix test fixtrudur, gerçek anahtar değil). `git filter-repo`/BFG gerekli değil, geçmiş yazılmadı. (git geçmişi ayrı konu: KARARLAR.md T-7). |
 
 Not: `ALES/frontend/test-results/` ve `.claude/todo.json` izlenme dışında bırakıldı, commit edilmedi. `ALES/frontend/.npmrc` yerel npm cache ayarıdır, commit edilmedi.
