@@ -468,7 +468,7 @@ def memory_context(session_id: str | None = None) -> str:
     return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
 
 
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None, effort: str | None = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
 
@@ -590,6 +590,13 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     context_mgr = ContextManager(model=first_model, compact_threshold=0.70, reserve_tokens=1024)
     loop_guard = LoopGuard(max_turns=MAX_AGENT_TURNS, stall_threshold=3)
 
+    # Guc/effort -> sicaklik (dusuk=daha kararlı, yuksek=daha yaratici).
+    # Varsayilan "orta". Sohbette secilmezse eski davranis (0.1) korunur.
+    if effort:
+        temperature = {"dusuk": 0.4, "orta": 0.7, "yuksek": 1.0}.get(effort.strip().lower(), 0.7)
+    else:
+        temperature = 0.1
+
     turn = 0
     used_tools = False
 
@@ -632,7 +639,20 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             yield {"type": "status", "content": "✅ Auto-compact tamamlandı."}
 
         # Get next available provider from router (handles failover)
-        provider, client, model = await router.get_next_available()
+        # KULLANICI SECILI MODEL: ayarlandiginda zincir atlanip direkt bu model calistirilir.
+        selected_model = None
+        if session_id:
+            _sdata = get_session_data(session_id) or {}
+            selected_model = (_sdata.get("config") or {}).get("selected_model")
+
+        if selected_model and selected_model.get("provider") and selected_model.get("model"):
+            prov = router.providers.get(selected_model["provider"])
+            if prov and getattr(prov, "client", None):
+                provider, client, model = selected_model["provider"], prov.client, selected_model["model"]
+            else:
+                provider, client, model = await router.get_next_available()
+        else:
+            provider, client, model = await router.get_next_available()
         if not provider:
             # All providers are temporarily unhealthy — surface an error so
             # the UI doesn't stay in an infinite loading state.
@@ -649,7 +669,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 tools=TOOLS,
                 tool_choice="auto",
                 max_tokens=4096,
-                temperature=0.1,
+                temperature=temperature,
                 stream=True,
             )
 
@@ -980,7 +1000,7 @@ async def websocket_endpoint(ws: WebSocket):
         """
         while True:
             try:
-                user_msg, image_data = await conn_state.msg_queue.get()
+                user_msg, image_data, effort = await conn_state.msg_queue.get()
             except asyncio.CancelledError:
                 return  # drain task cancelled (shutdown / disconnect)
             try:
@@ -991,7 +1011,7 @@ async def websocket_endpoint(ws: WebSocket):
                     {"role": "user", "content": user_msg, "image": image_data},
                 )
                 conn_state.current_agent_task = asyncio.create_task(
-                    run_agent_task(user_msg, image_data)
+                    run_agent_task(user_msg, image_data, effort)
                 )
                 await conn_state.current_agent_task
             except asyncio.CancelledError:
@@ -1015,7 +1035,7 @@ async def websocket_endpoint(ws: WebSocket):
         conn_state.cwd = context.cwd or get_cwd()
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
-    async def run_agent_task(user_msg: str, image: str | None = None):
+    async def run_agent_task(user_msg: str, image: str | None = None, effort: str | None = None):
         """Run agent and send events to WebSocket.
 
         Plain chat must never hang: if the model sends nothing for 45 seconds,
@@ -1031,7 +1051,7 @@ async def websocket_endpoint(ws: WebSocket):
         watchdog_task: asyncio.Task | None = None
 
         async def _run_and_forward():
-            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image):
+            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image, effort=effort):
                 conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
@@ -1097,7 +1117,7 @@ async def websocket_endpoint(ws: WebSocket):
 
                 # Queue the message; the drain task answers each one in order.
                 # An in-progress agent is NOT cancelled by a new message.
-                await conn_state.msg_queue.put((user_msg, image_data))
+                await conn_state.msg_queue.put((user_msg, image_data, data.get("effort")))
                 if conn_state.drain_task is None or conn_state.drain_task.done():
                     conn_state.drain_task = asyncio.create_task(_drain_message_queue())
 
@@ -1781,6 +1801,23 @@ async def api_models_test_connection(
     keys = get_effective_keys(context.session_id)
     results = await test_all_connections(keys)
     return {"success": True, "results": results}
+
+
+@app.post("/api/models/select")
+async def api_models_select(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
+    """Kullanici secilen saglayici+modeli oturum bazli kalici hale getirir.
+    Sohbet bu modeli direkt kullanir (otomatik zincir degil)."""
+    data = await request.json()
+    provider = (data.get("provider") or "").strip()
+    model = (data.get("model") or "").strip()
+    if not provider or not model:
+        return JSONResponse({"success": False, "error": "provider ve model gerekli"}, status_code=400)
+    _sdata = get_session_data(context.session_id) or {}
+    cfg = dict(_sdata.get("config") or {})
+    cfg["selected_model"] = {"provider": provider, "model": model}
+    update_session_data(context.session_id, {"config": cfg})
+    save_session(context.session_id)
+    return {"success": True, "selected_model": cfg["selected_model"]}
 
 
 # ─── PROFILE ENDPOINTS (Protected) ───────────────────────────────

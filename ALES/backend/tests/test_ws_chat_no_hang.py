@@ -26,7 +26,7 @@ async def test_plain_chat_never_hangs(monkeypatch):
 
     # Replace run_agent with a fast fake: yields one response then ends.
     async def fake_run_agent(user_message, ws=None, conversation_history=None,
-                             session_id=None, conn_state=None, image=None):
+                             session_id=None, conn_state=None, image=None, effort=None):
         yield {"type": "response",
                "content": "Merhaba! Size nasıl yardımcı olabilirim?"}
 
