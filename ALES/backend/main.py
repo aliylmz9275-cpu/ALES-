@@ -13,12 +13,15 @@ Architecture:
 import asyncio
 import hmac
 import json
+import logging
 import os
 import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # ─── FROZEN EXE BOOT ───────────────────────────────────────────────
 ALES_LOG_PATH = None
@@ -997,8 +1000,10 @@ async def websocket_endpoint(ws: WebSocket):
                 pass
             except Exception as e:
                 # Keep the queue alive even if one message errors.
+                # Log the full traceback and never send an empty "Agent error:".
+                logger.error("Agent error for session %s", authenticated_session_id, exc_info=e)
                 try:
-                    await ws.send_json({"type": "error", "content": f"Agent error: {e}"})
+                    await ws.send_json({"type": "error", "content": f"Agent error: {type(e).__name__}: {e}"})
                 except Exception:
                     pass
             finally:
@@ -1068,7 +1073,8 @@ async def websocket_endpoint(ws: WebSocket):
             exc = forward_task.exception()
             if exc is not None:
                 if isinstance(exc, (OSError, RuntimeError, ValueError)):
-                    await ws.send_json({"type": "error", "content": f"Agent error: {exc}"})
+                    logger.error("Agent task error for session %s", authenticated_session_id, exc_info=exc)
+                    await ws.send_json({"type": "error", "content": f"Agent error: {type(exc).__name__}: {exc}"})
                 else:
                     raise exc
 
@@ -1518,7 +1524,7 @@ async def _schedule_loop():
                         continue
                     notes = load_notifications(user_id)
                     already = any(
-                        n.get("title") == item.get("message") and n.get("schedule_id") == item.get("id")
+                        n.get("schedule_id") == item.get("id")
                         for n in notes
                     )
                     if not already:

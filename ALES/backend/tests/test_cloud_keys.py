@@ -74,6 +74,18 @@ def test_create_session_router_uses_env_keys(monkeypatch):
         delete_session(session_id)
 
 
+def test_get_effective_keys_dead_session_falls_back_to_env(monkeypatch):
+    """Dead/unknown session (no context after redeploy) still gets env keys."""
+    from security.auth import get_effective_keys
+
+    monkeypatch.setenv("GROQ_API_KEY", "sk-cloud-test-groq-dead-0000000000")
+    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
+
+    keys = get_effective_keys("definitely-dead-session-id")
+    assert keys.get("groq_key") == "sk-cloud-test-groq-dead-0000000000"
+    assert "cerebras_key" not in keys
+
+
 def test_get_provider_keys_only_returns_usable(monkeypatch):
     """config_manager.get_provider_keys skips empty/wrong-typed keys."""
     import config_manager

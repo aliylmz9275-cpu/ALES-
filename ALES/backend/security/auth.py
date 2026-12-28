@@ -94,7 +94,7 @@ class UserContext:
             if v and is_encrypted(v):
                 try:
                     keys[k] = decrypt_data(v)
-                except (ValueError, TypeError) as e:
+                except (ValueError, TypeError, RuntimeError) as e:
                     logger.debug("Failed to decrypt key %s: %s", k, e)
                     keys[k] = ""
             else:
@@ -333,11 +333,10 @@ def get_effective_keys(session_id: str) -> dict[str, str]:
     saving keys in the UI. Key values are never logged.
     """
     context = get_user_context(session_id)
-    if not context:
-        return {}
-
-    # Start with profile keys
-    keys = context.get_decrypted_keys()
+    # Start with profile keys (empty when the session is dead / missing, e.g.
+    # after a redeploy wipes in-memory sessions); env keys are still filled
+    # below so cloud provider keys keep working without a stored profile.
+    keys = context.get_decrypted_keys() if context else {}
 
     # Override with config (if any)
     data = get_session_data(session_id)
