@@ -1,8 +1,8 @@
 """
 providers/registry.py — Provider Registry with Model Capabilities
 
-Manages free LLM providers (Groq, Gemini, OpenRouter :free, Cerebras, NVIDIA NIM)
-with model capabilities, context windows, rate limits, and pricing.
+Manages free LLM providers (Groq, Gemini, NVIDIA) with model capabilities,
+context windows, rate limits, and pricing.
 """
 
 import os

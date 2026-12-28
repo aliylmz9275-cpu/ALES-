@@ -1770,12 +1770,12 @@ async def api_models(context: Annotated[UserContext, Depends(get_current_user_co
 async def api_models_current(
     context: Annotated[UserContext, Depends(get_current_user_context)],
 ):
-    """Return the model currently in use per provider (\"Otomatik\" selection)."""
+    """Return the model currently in use per provider."""
     discovery = get_model_discovery()
     current = {}
     for provider in discovery.registry.list_providers():
         name = discovery.get_current_model(provider)
-        current[provider.value] = name or "Otomatik"
+        current[provider.value] = name or ""
     return {"success": True, "current": current}
 
 

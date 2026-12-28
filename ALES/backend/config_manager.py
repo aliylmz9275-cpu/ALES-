@@ -358,7 +358,7 @@ HEAVY_ONLY_LAYERS = frozenset({"heavy"})
 # ─── KATMAN ZAMAN ASIMLARI (saniye) ────────────────────────────────────
 # KRITIK — 2026-08-26'da DUZELTILDI. Eski degerler fast_s=1.5 / fallback_s=3.0
 # idi ve zincirin HER ZAMAN duşmesine sebep oluyordu ("Ana model zinciri
-# erisilemedi, OpenRouter ile yanit verildi" hatasi).
+# erisilemedi, kaldirilan bir saglayici ile yanit verildi" hatasi).
 #
 # NEDEN eski degerler calismazdi: model_router.stream_chat bu sureyi
 #     asyncio.wait_for(client.chat.completions.create(..., stream=True))

@@ -115,8 +115,7 @@ def get_architecture_summary() -> dict:
         "provider_engine": {
             "name": "Free Provider Engine",
             "providers": [
-                "Groq", "Gemini", "OpenRouter", "NVIDIA NIM",
-                "Cerebras", "SambaNova", "OpenAI"
+                "Groq", "Gemini", "NVIDIA NIM"
             ],
             "features": [
                 "Circuit Breaker (CLOSED/OPEN/HALF_OPEN)",
@@ -274,7 +273,7 @@ def main():
         "next_steps": [
             "REVOKE compromised API keys from Groq and NVIDIA consoles",
             "Add user API keys via Settings modal",
-            "Test with real free providers (Groq, Gemini, OpenRouter, etc.)",
+            "Test with real free providers (Groq, Gemini, NVIDIA, etc.)",
             "Consider adding: semantic search memory, multi-agent council, web IDE integration",
             "Set up CI/CD for automated testing",
             "Add Electron packaging for desktop distribution"
@@ -352,7 +351,7 @@ def generate_markdown(report: dict) -> str:
 - **Stall Detection:** LoopGuard
 
 ### Free Provider Engine
-- **Providers:** 7 free (Groq, Gemini, OpenRouter, NVIDIA, Cerebras, SambaNova) + OpenAI
+- **Providers:** 3 free (Groq, Gemini, NVIDIA)
 - **Circuit Breaker:** CLOSED/OPEN/HALF_OPEN states
 - **Rate Limiting:** Token bucket per provider
 - **Failover:** Automatic on error

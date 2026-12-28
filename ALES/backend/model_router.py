@@ -679,7 +679,7 @@ async def stream_chat(messages: list, mode: str | None = None, tools: list | Non
         #
         # (b) OLCULMUS bir arizanin karsiligidir ve tam BURADA olmali:
         # 2026-09-05 gunlugunde sohbetin oldugu yer bu satirdi —
-        # cerebras/gemma-4-31b 402 payment_required, groq/allam-2-7b
+        # cerebras/gemma-4-31b 402 payment_required (dropped provider)
         # "tool calling is not supported". Ikisi de ALES'in kendi koydugu
         # yedeklerdi, ikisi de akis ACILISINDA duser ve (a) onlari bilerek
         # dislar (model adi sorunu degil). Dolayisiyla eski kodda bu iki
