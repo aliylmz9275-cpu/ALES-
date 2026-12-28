@@ -411,7 +411,7 @@ function SettingsModal({ accessCode, onClose }) {
           ))}
           {testResults.length === 0 && !testing && (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-              Herhangi bir API anahtarı tanımlanmamış. Ayarlar'dan en az birini ekleyin.
+              Hiçbir API anahtarı tanımlanmamış. Ayarlar'dan en az birini ekleyin.
             </div>
           )}
         </div>

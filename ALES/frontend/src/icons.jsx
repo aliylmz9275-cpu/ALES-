@@ -2,10 +2,10 @@
 // emoji icermeyen, dar boşlukta okunabilir ikonlardir.
 // Her ikon: size (varsayilan 20), className, color (varsayilan currentColor).
 
-export const Icon = ({ name, size = 20, className = '', color }) => {
+export const Icon = ({ name, size = 20, className = '', color, style }) => {
   const Comp = ICONS[name]
   if (!Comp) return null
-  return <Comp size={size} className={className} color={color} />
+  return <Comp size={size} className={className} color={color} style={style} />
 }
 
 const Svg = ({ children, size = 20, className = '', color, ...rest }) => (

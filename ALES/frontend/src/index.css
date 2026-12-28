@@ -304,11 +304,13 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
 }
 .sd-composer-box {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: flex-end;
 }
 .sd-composer-input {
   flex: 1;
+  min-width: 0;
   min-height: 44px;
   max-height: 120px;
   padding: 10px 16px;
@@ -333,7 +335,8 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  width: 100%;
+  margin-bottom: 0;
   font-size: 12px;
 }
 .sd-composer-label {
