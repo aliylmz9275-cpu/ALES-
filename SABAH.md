@@ -44,6 +44,14 @@ Son doğrular (tüm yeşil):
 
 - Render üretim dağıtımı sonu testi (`ALES_CLOUD_MODE` bash-devre-dışı senaryosu)
 
+## Dağıtım hazırlığı (bu oturum)
+
+- `ALES/Dockerfile.cloud` oluşturuldu (render.yaml buna işaret ediyordu ama dosya yoktu)
+- `render.yaml` yalnızca groq/gemini/nvidia env varları içeriyor (cerebras/sambanova/openrouter kaldırıldı)
+- `requirements_cloud.txt`, `requirements.txt`, `backend/requirements.txt`'den cerebras-cloud-sdk kaldırıldı
+- `npm ci` + `npm run build` yerelde geçti; Dockerfile.cloud'da npm ci kullanılıyor
+- Gerçek Render deploy henüz yapılmadı (hesap/kimlik gerektirir)
+
 ## Yeni eklenen dogrulama (bu oturum)
 
 - Tarayici uzerinden gorsel yukleme paneli: `tests/e2e/image-upload-390.spec.js` ile 390px'de kayit/giris, resim ekleme ve composer-preview dogrulandi, konsol/sayfa hatasi yok (DENETIM.md'de works'a tasindi)

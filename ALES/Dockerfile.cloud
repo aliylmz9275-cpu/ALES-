@@ -1,0 +1,36 @@
+# ALES Cloud - Dockerfile for Render deployment
+# Multi-stage build: React/Vite frontend + FastAPI backend in one image
+#
+# Render blueprint (render.yaml) references dockerfilePath: ./Dockerfile.cloud
+
+# ─── STAGE 1: FRONTEND BUILD ───────────────────────────────────────
+FROM node:20-slim AS frontend-build
+WORKDIR /build
+
+# package*.json includes package-lock.json so `npm ci` is reproducible
+COPY frontend/package*.json ./frontend/
+RUN cd frontend && npm ci
+
+COPY frontend/ ./frontend/
+RUN cd frontend && npm run build
+
+# ─── STAGE 2: PYTHON BACKEND + STATIC FRONTEND ─────────────────────
+FROM python:3.11-slim AS runtime
+WORKDIR /app
+
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+
+COPY railway/requirements_cloud.txt ./railway/requirements_cloud.txt
+RUN pip install --no-cache-dir -r railway/requirements_cloud.txt
+
+COPY backend/ ./backend/
+COPY railway/ ./railway/
+
+# Built frontend from stage 1 -> /app/dist (served by backend/main.py)
+COPY --from=frontend-build /build/dist ./dist
+
+ENV PORT=10000
+EXPOSE 10000
+
+# healthz at /healthz, SPA at /, WebSocket at /ws
+CMD ["python", "railway/main_cloud.py"]
