@@ -23,7 +23,7 @@ Branch: `termux`. Push origin/termux'e son dogrulamadan sonra yapilacak.
 | — | Model listesi / yenileme / yalnızca 3 sağlayıcı | works | `GET /api/models`, `POST /api/models/refresh`, `POST /api/models/select`, `GET /api/models/current`; backend ve frontend sadece groq/gemini/nvidia (openrouter, cerebras, sambanova, openai kaldırıldı: registry, model_router, config_manager, model_discovery, tool_router, main.py whitelist). `supports_chat` filtreli. profiller/veritabani anahtar sutunlari, cost_tracker ve eval de sadeleştirildi. |
 | — | Tüm test dosyaları tek seferde çalıştırma | works | `pytest tests/` tek komutta 205 passed (önceki not: 600s sınırından dolayı not tested idi) |
 | — | Render (üretim) dağıtımı | not tested | `npm ci` + `npm run build` yerelde geçti (`eslint ^9.39.0`, `package-lock.json` güncellendi); Render'da tekrar denenmeli |
-| — | Görsel yükleme paneli tarayıcı üzerinden manuel doğrulama | not tested | endpoint var ve backend testi geçti; tarayıcı üzerinden manuel ekran doğrulaması yapılmadı |
+| — | Görsel yükleme paneli tarayıcı üzerinden (390px) | works | `POST /api/uploads` + `route_vision` backend testi geçti; `tests/e2e/image-upload-390.spec.js` ile tarayıcı üzerinden kayit/giris, resim ekleme ve preview dogrulandi (konsol/sayfa hatasi yok). |
 | — | Gizli anahtar sızdırımı | works | diff incelendi; repoda yeni anahtar yok, eski anahtarlar redact edildi (git geçmişi ayrı konu: T-7, KARARLAR.md) |
 
 Not: `ALES/frontend/test-results/` ve `.claude/todo.json` izlenme dışında bırakıldı, commit edilmedi. `ALES/frontend/.npmrc` yerel npm cache ayarıdır, commit edilmedi.

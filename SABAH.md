@@ -42,8 +42,11 @@ Son doğrular (tüm yeşil):
 ## Test edilmedi (not tested)
 
 - Render üretim dağıtımı sonu testi (`ALES_CLOUD_MODE` bash-devre-dışı senaryosu)
-- Tarayıcı üzerinden görsel yükleme panelinin manuel ekran doğrulaması
-- Tüm test dosyaları tek seferde çalıştırma — şimdi works (205 passed), buradan kaldırılabilir
+
+## Yeni eklenen dogrulama (bu oturum)
+
+- Tarayici uzerinden gorsel yukleme paneli: `tests/e2e/image-upload-390.spec.js` ile 390px'de kayit/giris, resim ekleme ve composer-preview dogrulandi, konsol/sayfa hatasi yok (DENETIM.md'de works'a tasindi)
+- E2E tum specleri (button-clicks-390, e2e-login, image-upload-390) calistiriliyor
 
 ## Kararlar
 
