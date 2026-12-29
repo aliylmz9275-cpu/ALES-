@@ -1133,15 +1133,22 @@ async def websocket_endpoint(ws: WebSocket):
                 if t and not t.done():
                     t.cancel()
 
-        # Surface any error raised by the agent run.
+        # Surface any error raised by the agent run. A closed socket (client
+        # gone) is not an agent error: stop quietly so the drain loop stays
+        # alive and queued messages still get answered. run_agent_task never
+        # raises into the drain loop, so its except block cannot emit a raw
+        # "Agent error:" send on a dead socket.
         if forward_task and forward_task.done() and not forward_task.cancelled():
             exc = forward_task.exception()
             if exc is not None:
-                if isinstance(exc, (OSError, RuntimeError, ValueError)):
-                    logger.error("Agent task error for session %s", authenticated_session_id, exc_info=exc)
-                    await ws.send_json({"type": "error", "content": f"Agent error: {type(exc).__name__}: {exc}"})
-                else:
-                    raise exc
+                if isinstance(exc, WebSocketDisconnect):
+                    return
+                logger.error("Agent task error for session %s", authenticated_session_id, exc_info=exc)
+                try:
+                    await ws.send_json({"type": "error", "content": "Ajan hatası oluştu, lütfen tekrar deneyin."})
+                except Exception:
+                    # Socket already closed — nothing more can be sent.
+                    pass
 
     try:
         while True:
