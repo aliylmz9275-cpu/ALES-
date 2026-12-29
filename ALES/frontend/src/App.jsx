@@ -445,7 +445,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
           <div className="sd-settings-section-title">Bağlantı Testi</div>
           <button className="sd-btn sd-btn-primary" onClick={runConnectionTest}
             disabled={testing} style={{ marginTop: 8, padding: '10px 20px', width: '100%' }}>
-            {testing ? 'Test ediliyor…' : 'Bağlantı testi'}
+            {testing ? (<span style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}><span className="sd-spinner" style={{ width: 14, height: 14, borderWidth: 2 }}></span> Test ediliyor…</span>) : 'Bağlantı testi'}
           </button>
           {testResults.map((r, i) => (
             <div key={i} className="sd-settings-item" style={{ marginTop: 8, padding: 10, borderRadius: 8,
@@ -1301,6 +1301,22 @@ export default function App() {
     }
   }, [authUser, connectWS])
 
+  // Escape: drawer ve açık modalları kapat
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (drawerOpen) { setDrawerOpen(false); return }
+      if (showSettings) { setShowSettings(false); return }
+      if (memoryOpen) { setMemoryOpen(false); return }
+      if (showProjects) { setShowProjects(false); return }
+      if (showTodos) { setShowTodos(false); return }
+      if (showSchedules) { setShowSchedules(false); return }
+      if (showNotifications) { setShowNotifications(false); return }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen, showSettings, memoryOpen, showProjects, showTodos, showSchedules, showNotifications])
+
   const attachImage = (e) => {
     const file = e.target.files && e.target.files[0]
     if (!file) return
@@ -1563,7 +1579,7 @@ export default function App() {
                     {m.image && <img src={m.image} className="sd-msg-image" alt="Yuklenen gorsel" />}
                     {m.image ? m.content.replace(/\[Ekli gorsel: [^\]]+\]/g, '').trim() : m.content}
                   </div>)
-                : <div className="sd-msg-text-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                : (<div className="sd-msg-bubble-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />)
               }
             </div>
           ))}
@@ -1616,7 +1632,7 @@ export default function App() {
                   ))}
                 </select>
               </div>
-              <span className="sd-control-status">{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
+              <span className="sd-control-status"><span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
             </div>
             {attachedImage && (
               <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
