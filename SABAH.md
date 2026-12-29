@@ -26,6 +26,8 @@ Son doğrular (tüm yeşil):
 - "Otomatik" davranış tamamen kaldırıldı; model adı kullanıcı tarafından seçiliyor
 - InvalidTag / sunucuya bağlanılamıyor hata giderildi: `try/except` stream işleme, `consecutive_failures` sayacı, 3-ard-arda-son hata
 - Bağlantı testi 2 deneme + 25s timeout ile kararsız bağlantıda dayanıklı
+- WebSocket bağlantı hatalarında kullanıcıya açık toast mesajı, otomatik yeniden deneme (5sn giriş / 3sn bağlantı koptu)
+- Backend model discovery başlangıç hatası backend'i durdurmaz (try/except)
 - JWT gizli anahtarı kalıcı; oturumlar `save_session` sonrası kalıcı
 - `get_effective_keys` ölü/eksik oturumda env anahtarlarına düşüyor
 - Tema değişimi (koyu/açık) kalıcı çalışıyor
@@ -38,8 +40,8 @@ Son doğrular (tüm yeşil):
 - `cost_tracker.py` ve `eval.py` dropped-provider kayıtları temizlendi
 - Yorum/dokümantasyon artık-only-3-sağlayıcı olarak guncellendi
 - `providers/router.py`: `get_next_available(effort=...)` eklendi; `_FAST_KEYWORDS`/`_HEAVY_KEYWORDS`/`_model_tier`/`_EFFORT_TIER` ile Claude Code max/xhigh/ultra/code mantigi uyarlanarak effort->model tier yonlendirmesi yapildi
-- `main.py`: stream'de bozuk parca atliyor, 3 ard arda basarisizlikta sonlandirici hata, `consecutive_failures` sayaci, provider hata durumunda UI'ye status eventi gonderiliyor
-- Frontend: tema (theme-dark/theme-light), profil düzenle, baglanti testi retry, effort secici iyilestirildi, model tier etiketi, WS hata yakalama (bağlantı kırılmıyor), composer yeniden tasarımlandı (sd-composer-controls), "Otomatik" kaldırıldı, model listesi + yenileme butonu ayarlara eklendi, invalid <span> in <option> HTML hatasi düzeltildi
+- `main.py`: stream'de bozuk parca atliyor, 3 ard arda basarisizlikta sonlandirici hata, `consecutive_failures` sayaci, provider hata durumunda UI'ye status eventi gonderiliyor, model_discovery baslangici try/except ile guvenli
+- Frontend: tema (theme-dark/theme-light), profil düzenle, baglanti testi retry, effort secici iyilestirildi, model tier etiketi, WS hata yakalama (bağlantı kırılmıyor), composer yeniden tasarımlandı (sd-composer-controls), "Otomatik" kaldırıldı, model listesi + yenileme butonu ayarlara eklendi, invalid <span> in <option> HTML hatasi düzeltildi, connectWS'de sunucuya bağlanılamadı hatası için toast + otomatik yeniden deneme, connectingRef ile çift deneme engelleme
 - T-7 çözüldü: tüm git geçmişi (122 commit) gizli-anahtar taraması yapıldı; geçmişte gerçek canlı API anahtarı/token bulunamadı, `git filter-repo`/BFG gerekli değil, geçmiş yazılmadı
 
 ## Bozulmuş / eksik (broken)
