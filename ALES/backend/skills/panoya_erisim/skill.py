@@ -77,5 +77,5 @@ def run(tool_name: str, args: dict, progress_cb=None):
     if tool_name == "read_clipboard":
         return _read()
     if tool_name == "write_clipboard":
-        return _write(args["text"])
+        return _write(args.get("text", ""))
     return f"[HATA] Bilinmeyen pano skill aracı: {tool_name}"

@@ -55,7 +55,8 @@ function renderMarkdown(text) {
   html = html.replace(/^### (.*$)/gm, '<h3>$1</h3>')
   html = html.replace(/^## (.*$)/gm, '<h2>$1</h2>')
   html = html.replace(/^# (.*$)/gm, '<h1>$1</h1>')
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+// only http(s) links become clickable; other schemes (javascript:, data:) stay plain text — XSS guard
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => /^https?:\/\//i.test(url) ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>` : text)
   html = html.replace(/\n/g, '<br>')
   return html
 }
@@ -275,7 +276,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
           const okCount = (data.results || []).filter(r => r.ok).length
           setToast({ message: `${okCount}/${data.results.length} sağlayıcı yanıt verdi.`, type: 'success' })
         }
-        return
+        break
       } catch (err) {
         if (attempt === attempts - 1) {
           setTestResults([{ provider: '-', model: '-', ok: false, status: null, error: 'Sunucuya bağlanılamadı.' }])
@@ -1439,10 +1440,11 @@ export default function App() {
   const selectModel = async (m) => {
     setSelectedModel(m)
     try {
-      await authFetch(`${API_URL}/api/models/select`, {
+      const res = await authFetch(`${API_URL}/api/models/select`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: m.provider, model: m.name })
       })
+      if (!res.ok) throw new Error('Model secilemedi.')
       setToast({ message: `Model secildi: ${m.name}`, type: 'success' })
     } catch { setToast({ message: 'Model secilemedi.', type: 'error' }) }
   }

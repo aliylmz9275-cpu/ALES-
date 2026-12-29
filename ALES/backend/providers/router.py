@@ -647,7 +647,7 @@ def get_router(config: RouterConfig | None = None) -> LLMRouter:
     return _router_instance
 
 
-def initialize_router(
+async def initialize_router(
     keys: dict[str, str] | None = None,
     config: RouterConfig | None = None,
     discovery: ModelDiscovery | None = None,
@@ -661,6 +661,6 @@ def initialize_router(
     )
     if keys:
         # Initialize global client pool
-        router._clients["global"] = router._create_clients_for_keys(keys)
+        router._clients["global"] = await router._create_clients_for_keys(keys)
     _router_instance = router
     return router

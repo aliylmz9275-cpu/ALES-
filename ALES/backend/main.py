@@ -262,7 +262,7 @@ _discovery = None  # ModelDiscovery, started on app startup
 _schedule_task = None  # background schedule loop task
 
 
-def _get_router() -> LLMRouter:
+async def _get_router() -> LLMRouter:
     """Get or create the global router instance.
 
     Cloud deployments set provider keys as Render environment variables, so
@@ -274,7 +274,7 @@ def _get_router() -> LLMRouter:
     if _router is None:
         if _discovery is None:
             _discovery = get_model_discovery()
-        _router = initialize_router(
+        _router = await initialize_router(
             keys=get_provider_keys(), discovery=_discovery,
         )
     return _router
@@ -285,7 +285,7 @@ async def _create_session_router(session_id: str) -> LLMRouter:
     keys = get_effective_keys(session_id)
     if not any(keys.values()):
         # No session keys, fall back to global
-        return _get_router()
+        return await _get_router()
 
     # Create a new router with session-specific keys
     router = LLMRouter(
@@ -501,7 +501,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     if session_id:
         router = await _create_session_router(session_id)
     else:
-        router = _get_router()
+        router = await _get_router()
 
     # Image turn: route to the vision layer as a multimodal OpenAI message.
     # The model receives the base64 image_url instead of a text URL.
@@ -636,7 +636,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             compact_provider = None
             # Try to get a working client for summarization
             for prov in router.providers.values():
-                if prov.healthy:
+                if prov.is_healthy:
                     compact_client = prov.client
                     compact_model = prov.default_model
                     compact_provider = prov.name
@@ -697,7 +697,20 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 continue
 
             # Process streaming response
-            msg = await process_streaming_response(stream, ws, turn, provider, model)
+            try:
+                msg = await process_streaming_response(stream, ws, turn, provider, model)
+            except Exception as e:
+                # InvalidTag / malformed response from provider on unstable
+                # connection — treat as provider failure and failover.
+                router.record_failure(provider)
+                consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    return
+                yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
+                await asyncio.sleep(1.5)
+                turn -= 1
+                continue
             if msg is None:
                 # Provider failed — mark unhealthy so failover skips it.
                 router.record_failure(provider)
@@ -1053,7 +1066,7 @@ async def websocket_endpoint(ws: WebSocket):
             except Exception as e:
                 # Keep the queue alive even if one message errors.
                 # Log the full traceback and never send an empty "Agent error:".
-                logger.error("Agent error for session %s", authenticated_session_id, exc_info=e)
+                logger.error("Agent error for session %s", authenticated_session_id, exc_info=True)
                 try:
                     await ws.send_json({"type": "error", "content": f"Agent error: {type(e).__name__}: {e}"})
                 except Exception:
@@ -1200,7 +1213,7 @@ async def status(request: Request):
     # Health check — no session required (Render calls this unauthenticated).
     # When a bearer token is provided, report the authenticated session's cwd
     # so per-session state is visible; otherwise fall back to the global cwd.
-    router = _get_router()
+    router = await _get_router()
 
     available = [p.provider.value for p in router.providers.values() if p.is_healthy]
     session_id = None
@@ -1616,6 +1629,8 @@ async def restore_session_endpoint(request: Request, context: Annotated[UserCont
     """Restore session from disk."""
     data = await request.json()
     session_id = data.get("session_id", context.session_id)
+    if session_id != context.session_id:
+        return {"ok": False, "error": "Oturumu sadece kendiniz geri yükleyebilirsiniz.", "session_id": context.session_id}
     ok = restore_session(session_id)
     return {"ok": ok, "session_id": session_id}
 

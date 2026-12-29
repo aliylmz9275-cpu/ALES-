@@ -447,12 +447,11 @@ def _migrate_single_profile(profile_id: int, access_code: str):
 def list_profiles() -> list[dict[str, Any]]:
     """Kayıtlı profillerin özet listesini döner (anahtarlar hariç)."""
     with db.get_connection() as conn:
-        rows = db.fetchall(conn, "SELECT id, name, access_code, access_code_hash, updated_at FROM profiles ORDER BY updated_at DESC")
+        rows = db.fetchall(conn, "SELECT id, name, access_code_hash, updated_at FROM profiles ORDER BY updated_at DESC")
         return [
             {
                 "id": r["id"],
                 "name": r["name"],
-                "access_code": r["access_code"] if r["access_code"] else "***migrated***",
                 "has_hash": bool(r["access_code_hash"]),
                 "updated_at": r["updated_at"]
             }

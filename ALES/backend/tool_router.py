@@ -34,6 +34,9 @@ from filesystem import write_file as _fs_write_file
 # Import session management
 from security.auth import get_user_cwd, get_user_todos, set_user_cwd, set_user_todos
 
+# Permission gate (sub-agent inherits parent session's permissions)
+from security.permissions import check_command_permission, check_file_write_permission
+
 
 # ─── SUBPROCESS ENVIRONMENT ALLOWLIST ────────────────────────────────
 # Child processes inherit os.environ by default, which would leak server
@@ -461,6 +464,18 @@ def task(description: str, prompt: str, session_id: str | None = None) -> str:
 
                     # Pass session_id to sub-agent tools for workspace confinement
                     fn_args["session_id"] = session_id
+
+                    # Permission gate: sub-agent inherits parent session's permissions
+                    if fn_name == "bash":
+                        ok, msg = check_command_permission(fn_args.get("command", ""), fn_args.get("session_id"))
+                        if not ok:
+                            sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": f"[PERMISSION DENIED] {msg}"})
+                            continue
+                    elif fn_name in ("write_file", "edit_file"):
+                        ok, msg = check_file_write_permission(fn_args.get("path", ""), fn_args.get("session_id"))
+                        if not ok:
+                            sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": f"[PERMISSION DENIED] {msg}"})
+                            continue
 
                     result = execute_tool(fn_name, fn_args)
                     sub_messages.append({"role": "tool", "tool_call_id": tc.id, "content": result[:3000]})
