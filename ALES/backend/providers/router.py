@@ -289,6 +289,35 @@ class ProviderError(Exception):
     pass
 
 
+# ─── EFFORT / MODEL TIER KEYWORDS ────────────────────────────────────────
+# Kullanicinin "Güç/Effort" secimi hangi model katamina yonlendirilir.
+# Claude Code'nun max/xhigh/ultra/code mantigina gorunur:
+#   dusuk/low   -> en hizli, kucuk model (8b, flash, lightning)
+#   orta/med    -> dengeleyici model (kimi-k2, 70b)
+#   yuksek/high -> kaliteli, buyuk model (120b, pro, ultra)
+#   max/xhigh/ultra -> en iyi mevcut model (agir katmanin en buyuyu)
+#   kod/code    -> kod odakli (agir katman proxy olarak)
+_FAST_KEYWORDS = ("8b", "instant", "flash", "lightning", "nemotron-3.5-lightning")
+_HEAVY_KEYWORDS = ("120b", "ultra", "pro", "nemotron-3-ultra", "gpt-oss", "claude")
+
+_EFFORT_TIER = {
+    "dusuk": "fast", "düşük": "fast", "low": "fast",
+    "orta": "balanced", "medium": "balanced", "med": "balanced",
+    "yuksek": "heavy", "yüksek": "heavy", "high": "heavy",
+    "max": "heavy", "xhigh": "heavy", "ultra": "heavy",
+    "kod": "heavy", "code": "heavy",
+}
+
+
+def _model_tier(model_name: str) -> str:
+    lower = (model_name or "").lower()
+    if any(k in lower for k in _HEAVY_KEYWORDS):
+        return "heavy"
+    if any(k in lower for k in _FAST_KEYWORDS):
+        return "fast"
+    return "balanced"
+
+
 @dataclass
 class LLMRouter:
     """Smart router for multiple LLM providers with failover."""
@@ -462,23 +491,48 @@ class LLMRouter:
                     c.circuit_breaker.record_failure()
                     return
 
-    async def get_next_available(self) -> tuple[str, ProviderClient, str] | tuple[None, None, None]:
+    async def get_next_available(
+        self, effort: str | None = None
+    ) -> tuple[str, ProviderClient, str] | tuple[None, None, None]:
         """Get the next available healthy provider client.
 
         Returns (provider_name, client, model) or (None, None, None) if none available.
         Skips clients whose model has been dropped (404/decommissioned).
+
+        When `effort` is set, prefers a model tier matching the effort:
+          dusuk/low   -> fast (kucuk, hizli)
+          orta/med    -> balanced (dengeleyici)
+          yuksek/high/max/xhigh/ultra/kod/code -> heavy (buyuk, kaliteli)
+        Falls back to any healthy client when the preferred tier is empty.
         """
+        preferred_tier = _EFFORT_TIER.get((effort or "").strip().lower()) if effort else None
+
+        def _pick(clients):
+            """Return best client from a list, preferring preferred_tier."""
+            if not clients:
+                return None
+            if preferred_tier:
+                tiered = [c for c in clients if _model_tier(c.model) == preferred_tier]
+                pool = tiered if tiered else clients
+            else:
+                pool = clients
+            # Prefer healthy clients with working model; stable order: first match.
+            for c in pool:
+                if c.is_healthy and not self._is_model_broken(c.provider, c.model):
+                    return c
+            return None
+
         # Check session clients first (they have priority)
         for pool_clients in self._session_clients.values():
-            for c in pool_clients:
-                if c.is_healthy and not self._is_model_broken(c.provider, c.model):
-                    return c.provider.value, c, c.model
+            chosen = _pick(pool_clients)
+            if chosen:
+                return chosen.provider.value, chosen, chosen.model
 
         # Fall back to global clients
         for pool_clients in self._clients.values():
-            for c in pool_clients:
-                if c.is_healthy and not self._is_model_broken(c.provider, c.model):
-                    return c.provider.value, c, c.model
+            chosen = _pick(pool_clients)
+            if chosen:
+                return chosen.provider.value, chosen, chosen.model
 
         return None, None, None
 

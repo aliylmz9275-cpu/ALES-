@@ -168,7 +168,7 @@ function LoginScreen({ onAuthenticated }) {
 }
 
 // ─── SETTINGS (full screen) ──────────────────────────────────────
-function SettingsModal({ accessCode, onClose }) {
+function SettingsModal({ accessCode, onClose, selectedModel }) {
   const [showKey, setShowKey] = useState({})
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -190,10 +190,14 @@ function SettingsModal({ accessCode, onClose }) {
   const [personaEnabled, setPersonaEnabled] = useState(false)
   const [personaChars, setPersonaChars] = useState(0)
   const [personaSaving, setPersonaSaving] = useState(false)
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [profileSaving, setProfileSaving] = useState(false)
 
   useEffect(() => {
-    if (theme === 'dark') document.documentElement.classList.add('theme-dark')
-    else document.documentElement.classList.remove('theme-dark')
+    const el = document.documentElement
+    el.classList.remove('theme-dark', 'theme-light')
+    el.classList.add(`theme-${theme}`)
   }, [theme])
 
   const loadKeys = useCallback(async () => {
@@ -253,23 +257,35 @@ function SettingsModal({ accessCode, onClose }) {
   const runConnectionTest = async () => {
     setTesting(true)
     setTestResults([])
-    try {
-      const res = await authFetch(`${API_URL}/api/models/test-connection`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }
-      })
-      const data = await res.json()
-      setTestResults((data && data.results) || [])
-      if (!res.ok) {
-        setToast({ message: data.error || 'Bağlantı testi başarısız.', type: 'error' })
-      } else {
-        const okCount = (data.results || []).filter(r => r.ok).length
-        setToast({ message: `${okCount}/${data.results.length} sağlayıcı yanıt verdi.`, type: 'success' })
+    const attempts = 2
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const ctrl = new AbortController()
+        const timeoutId = setTimeout(() => ctrl.abort(), 25000)
+        const res = await authFetch(`${API_URL}/api/models/test-connection`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal
+        })
+        clearTimeout(timeoutId)
+        const data = await res.json()
+        setTestResults((data && data.results) || [])
+        if (!res.ok) {
+          setToast({ message: data.error || 'Bağlantı testi başarısız.', type: 'error' })
+        } else {
+          const okCount = (data.results || []).filter(r => r.ok).length
+          setToast({ message: `${okCount}/${data.results.length} sağlayıcı yanıt verdi.`, type: 'success' })
+        }
+        return
+      } catch (err) {
+        if (attempt === attempts - 1) {
+          setTestResults([{ provider: '-', model: '-', ok: false, status: null, error: 'Sunucuya bağlanılamadı.' }])
+          setToast({ message: 'Sunucuya bağlanılamadı (internet veya sunucu sorunu).', type: 'error' })
+        }
+        // brief pause before retry
+        await new Promise(r => setTimeout(r, 1500))
       }
-    } catch {
-      setTestResults([{ provider: '-', model: '-', ok: false, status: null, error: 'Sunucuya bağlanılamadı.' }])
-      setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' })
     }
-    finally { setTesting(false) }
+    setTesting(false)
   }
 
   const handleSave = async (e) => {
@@ -291,6 +307,24 @@ function SettingsModal({ accessCode, onClose }) {
       }
     } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
     finally { setSaving(false) }
+  }
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault(); setProfileSaving(true)
+    try {
+      const res = await authFetch(`${API_URL}/api/profile/save`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_code: accessCode, name: profileName.trim() || accessCode })
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setEditingProfile(false)
+        setToast({ message: 'Profil güncellendi.', type: 'success' })
+      } else {
+        setToast({ message: data.error || 'Profil güncellenemedi.', type: 'error' })
+      }
+    } catch { setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }) }
+    finally { setProfileSaving(false) }
   }
 
   const handlePersonaSave = async () => {
@@ -343,17 +377,36 @@ function SettingsModal({ accessCode, onClose }) {
             <div className="sd-settings-item-lead">Profil</div>
             <div className="sd-settings-item-value">{accessCode}</div>
           </div>
-          <div className="sd-settings-item" onClick={() => {}} style={{ cursor: 'default' }}>
-            <div className="sd-settings-item-lead">Hesap</div>
-            <div className="sd-settings-item-value">Profili düzenle</div>
-          </div>
+          {editingProfile ? (
+            <div style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'var(--surface-elevated)', display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                className="sd-input"
+                value={profileName}
+                onChange={e => setProfileName(e.target.value)}
+                placeholder="Profil ismi"
+                style={{ flex: 1, fontSize: 13, padding: '6px 8px' }}
+                autoFocus
+              />
+              <button className="sd-btn sd-btn-primary" onClick={handleSaveProfile} disabled={profileSaving} style={{ padding: '6px 10px', fontSize: 12, minHeight: 32 }}>
+                {profileSaving ? 'Kaydediliyor…' : 'Kaydet'}
+              </button>
+              <button className="sd-btn sd-btn-ghost" onClick={() => { setEditingProfile(false); setProfileName('') }} style={{ padding: '6px 10px', fontSize: 12, minHeight: 32 }}>
+                İptal
+              </button>
+            </div>
+          ) : (
+            <div className="sd-settings-item" onClick={() => { setProfileName(''); setEditingProfile(true) }} style={{ cursor: 'pointer' }}>
+              <div className="sd-settings-item-lead">Hesap</div>
+              <div className="sd-settings-item-value">Profili düzenle</div>
+            </div>
+          )}
           <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             <div className="sd-settings-item-lead">Görünüm</div>
             <div className="sd-settings-item-value">{theme === 'dark' ? 'Koyu tema' : 'Açık tema'}</div>
           </div>
           <div className="sd-settings-item" style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Model</div>
-            <div className="sd-settings-item-value">{currentModel}</div>
+            <div className="sd-settings-item-value">{selectedModel ? selectedModel.name : 'Otomatik (sabitleyici zincir)'}</div>
           </div>
         </div>
 
@@ -1147,7 +1200,7 @@ export default function App() {
           if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
         }
       }
-      ws.onerror = () => { ws.close(); setConnected(false) }
+      ws.onerror = () => { setConnected(false) }
       ws.onmessage = (e) => {
         try {
           const data = JSON.parse(e.data)
@@ -1164,8 +1217,8 @@ export default function App() {
               break
             case 'error':
               setThinking(false)
-              setConnected(false)
               setLastError(data.content || 'Bir hata oluştu.')
+              setToast({ message: data.content || 'Bir hata oluştu.', type: 'error' })
               if (data.content && data.content.includes('Authentication')) {
                 localStorage.removeItem(ACCESS_CODE_KEY)
                 setAuthUser(null)
@@ -1340,6 +1393,15 @@ export default function App() {
     } catch { setToast({ message: 'Model secilemedi.', type: 'error' }) }
   }
 
+  // Model tier (hızlı / orta / ağır) — UI'de etiketlemek için
+  const modelTierLabel = (m) => {
+    const n = (m.name || '').toLowerCase()
+    if (n.includes('120b') || n.includes('ultra') || n.includes('pro') || n.includes('nemotron-3-ultra') || n.includes('gpt-oss') || n.includes('claude')) return 'Ağır'
+    if (n.includes('8b') || n.includes('instant') || n.includes('flash') || n.includes('lightning') || n.includes('nemotron-3.5-lightning')) return 'Hızlı'
+    return 'Orta'
+  }
+  const modelTierColor = (t) => t === 'Hızlı' ? 'var(--accent)' : t === 'Ağır' ? 'var(--red)' : 'var(--text-soft)'
+
   if (authChecking) return (
     <div className="sd-login">
       <div className="sd-login-mark">A</div>
@@ -1406,7 +1468,7 @@ export default function App() {
 
       {drawerOpen && <div className="sd-drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
-      {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} selectedModel={selectedModel} />}
       {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
       {showProjects && <ProjectsModal onClose={() => setShowProjects(false)} />}
       {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
@@ -1473,9 +1535,9 @@ export default function App() {
             <div className="sd-composer-row">
               <label className="sd-composer-label" style={{ cursor: 'default' }}>Güç</label>
               <select className="sd-composer-select" value={effort} onChange={e => setEffort(e.target.value)} disabled={!connected}>
-                <option value="dusuk">Dusuk (daha kararlı)</option>
-                <option value="orta">Orta</option>
-                <option value="yuksek">Yuksek (daha yaratici)</option>
+                <option value="dusuk">Dusuk — hızlı, kararlı (8b/flash)</option>
+                <option value="orta">Orta — denge (kimi-k2, 70b)</option>
+                <option value="yuksek">Yuksek — kaliteli (120b/pro/ultra)</option>
               </select>
               <label className="sd-composer-label" style={{ cursor: 'default', marginLeft: 8 }}>Model</label>
               <select className="sd-composer-select" value={selectedModel ? selectedModel.name : ''} onChange={e => {
@@ -1484,7 +1546,9 @@ export default function App() {
               }} disabled={!connected || models.length === 0}>
                 <option value="">Model seçin</option>
                 {models.map(m => (
-                  <option key={m.name} value={m.name}>{m.name}</option>
+                  <option key={m.name} value={m.name} style={{ color: modelTierColor(modelTierLabel(m)) }}>
+                    {m.name} <span style={{ fontSize: '75%', opacity: 0.7, marginLeft: 6 }}>([{modelTierLabel(m)}])</span>
+                  </option>
                 ))}
               </select>
             </div>

@@ -53,6 +53,24 @@
   --z-settings: 500;
 }
 
+/* ═══ Açık tema (light) ═══ */
+.theme-light {
+  --canvas: #F5F6F8;
+  --surface: #FFFFFF;
+  --surface-elevated: #EEF0F2;
+  --surface-hover: #E2E4E8;
+  --line: #D0D2D5;
+  --line-hover: #C4C6CA;
+  --text: #1A1C1E;
+  --text-soft: #55595E;
+  --text-dim: #7A7E83;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --red: #C0392B;
+  --red-soft: rgba(192, 57, 43, 0.14);
+}
+
 * { box-sizing: border-box; }
 
 html, body, #root {

@@ -369,41 +369,46 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
     try:
         async for chunk in stream:
-            if not chunk.choices:
-                continue
+            try:
+                if not chunk.choices:
+                    continue
 
-            delta = chunk.choices[0].delta
+                delta = chunk.choices[0].delta
 
-            # Stream content tokens
-            if delta.content:
-                content_buffer += delta.content
-                # Check for thought tags in streaming content
-                if "<thought>" in content_buffer and "</thought>" in content_buffer:
-                    thoughts, _ = _extract_thoughts(content_buffer)
-                    for th in thoughts:
-                        if ws:
-                            await ws.send_json({"type": "thought", "content": th})
+                # Stream content tokens
+                if delta.content:
+                    content_buffer += delta.content
+                    # Check for thought tags in streaming content
+                    if "<thought>" in content_buffer and "</thought>" in content_buffer:
+                        thoughts, _ = _extract_thoughts(content_buffer)
+                        for th in thoughts:
+                            if ws:
+                                await ws.send_json({"type": "thought", "content": th})
 
-            # Stream tool calls
-            if delta.tool_calls:
-                for tc in delta.tool_calls:
-                    if tc.index is not None:
-                        # New tool call started
-                        if current_tool_call is not None:
-                            tool_calls_buffer.append(current_tool_call)
+                # Stream tool calls
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        if tc.index is not None:
+                            # New tool call started
+                            if current_tool_call is not None:
+                                tool_calls_buffer.append(current_tool_call)
 
-                        current_tool_call = {
-                            "id": tc.id or f"call_{tc.index}",
-                            "type": "function",
-                            "function": {
-                                "name": tc.function.name or "",
-                                "arguments": tc.function.arguments or ""
+                            current_tool_call = {
+                                "id": tc.id or f"call_{tc.index}",
+                                "type": "function",
+                                "function": {
+                                    "name": tc.function.name or "",
+                                    "arguments": tc.function.arguments or ""
+                                }
                             }
-                        }
-                    else:
-                        # Continuation of current tool call
-                        if current_tool_call is not None and tc.function.arguments:
-                            current_tool_call["function"]["arguments"] += tc.function.arguments
+                        else:
+                            # Continuation of current tool call
+                            if current_tool_call is not None and tc.function.arguments:
+                                current_tool_call["function"]["arguments"] += tc.function.arguments
+            except Exception:
+                # A single malformed chunk (unstable connection) must not kill
+                # the whole stream — skip it and keep forwarding.
+                continue
 
         # Add the last tool call
         if current_tool_call is not None:
@@ -599,6 +604,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
     turn = 0
     used_tools = False
+    consecutive_failures = 0  # prevents endless error loop on bad connection
 
     while turn < MAX_AGENT_TURNS:
         turn += 1
@@ -650,9 +656,9 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             if prov and getattr(prov, "client", None):
                 provider, client, model = selected_model["provider"], prov.client, selected_model["model"]
             else:
-                provider, client, model = await router.get_next_available()
+                provider, client, model = await router.get_next_available(effort=effort)
         else:
-            provider, client, model = await router.get_next_available()
+            provider, client, model = await router.get_next_available(effort=effort)
         if not provider:
             # All providers are temporarily unhealthy — surface an error so
             # the UI doesn't stay in an infinite loading state.
@@ -676,13 +682,21 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             # Process streaming response
             msg = await process_streaming_response(stream, ws, turn, provider, model)
             if msg is None:
-                # Provider failed, router will handle failover on next iteration
+                # Provider failed — mark unhealthy so failover skips it.
                 router.record_failure(provider)
+                consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    return
+                # Brief backoff so an unstable connection doesn't hammer the
+                # provider with instant retries (repeating "api error" on UI).
+                await asyncio.sleep(1.5)
                 turn -= 1
                 continue
 
             # Mark provider as successful
             router.record_success(provider)
+            consecutive_failures = 0
 
             # Stream <thought> tags
             thoughts, clean_text = _extract_thoughts(msg.content or "")
