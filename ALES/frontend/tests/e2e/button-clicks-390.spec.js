@@ -2,8 +2,7 @@ import { test, expect } from '@playwright/test'
 
 // Kullanici arabirisindeki HER bir butonu 390x844 (cep telefonu) gostergesinde
 // tiklar ve her birini WORKS / BROKEN olarak raporlar.
-// Sadece tiklanabilen butonlar tiklanir; devre-disi butonlar "works (disabled)"
-// olarak raporlanır, ekranda yoksa "NOT PRESENT".
+// Mevcut ALES UI'ya guncellenmistir (drawer, settings modallari, composer).
 
 const results = []
 
@@ -50,7 +49,7 @@ test('every button @ 390px: works or broken', async ({ page }) => {
   await waitMain()
   let onMain = await page.locator('.sd-topbar').isVisible()
   if (!onMain) {
-    await tryClick('Login (fallback): ← Zaten bir kodum var', page.getByRole('button', { name: '← Zaten bir kodum var' }))
+    await tryClick('Login (fallback): Zaten bir kodun var mı? Giriş yapın', page.getByRole('button', { name: 'Zaten bir kodun var mı? Giriş yapın' }))
     await tryClick('Login (fallback): Giriş yap', page.getByRole('button', { name: 'Giriş yap' }))
     await waitMain()
     onMain = await page.locator('.sd-topbar').isVisible()
@@ -61,64 +60,67 @@ test('every button @ 390px: works or broken', async ({ page }) => {
     return
   }
 
-  // ---------------- Main app, 390px (sidebar collapsed) ----------------
-  // Hamburger menu
+  // ---------------- Main app, 390px ----------------
+  // Topbar: menu (drawer ac), Yeni sohbet
   await tryClick('Topbar: menü (hamburger)', page.locator('.sd-topbar .sd-btn').first())
 
-  // Sidebar items
-  await tryClick('Sidebar: Konsol', page.getByRole('button', { name: 'Konsol' }))
-  await tryClick('Sidebar: Kayıtlar', page.getByRole('button', { name: 'Kayıtlar' }))
-  await tryClick('Sidebar: Arama', page.getByRole('button', { name: 'Arama' }))
-  await tryClick('Sidebar: Görevler (ac)', page.getByRole('button', { name: 'Görevler' }))
-  await tryClick('Sidebar: Görevler (kapa)', page.getByRole('button', { name: 'Görevler' }))
-  await tryClick('Sidebar: Hesap (hesap karti ac)', page.getByRole('button', { name: 'Hesap' }))
-
+  // Drawer items
   await tryClick('Sidebar: Ayarlar (modal ac)', page.getByRole('button', { name: 'Ayarlar' }))
   if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
-    await tryClick('Settings: Sekme Sağlayıcılar', page.getByRole('button', { name: 'Sağlayıcılar' }))
-    await tryClick('Settings: Sekme Modeller & modlar', page.getByRole('button', { name: /Modeller & modlar/ }))
-    await tryClick('Settings: Sekme Gelişmiş', page.getByRole('button', { name: 'Gelişmiş' }))
-    await tryClick('Settings: anahtar gizle/goster', page.locator('.sd-settings-provider button').last())
-    await tryClick('Settings: mod Hızlı görev', page.getByRole('button', { name: /Hızlı görev/ }))
-    await tryClick('Settings: mod Derin', page.getByRole('button', { name: /^Derin$/ }))
-    await tryClick('Settings: mod Otomatik', page.getByRole('button', { name: /Otomatik/ }))
-    await tryClick('Settings: mod Çoklu model', page.getByRole('button', { name: /Çoklu model/ }))
-    await tryClick('Settings: mod Performans', page.getByRole('button', { name: /Performans/ }))
-    await tryClick('Settings: mod Ağır modeller', page.getByRole('button', { name: /Ağır modeller/ }))
-    await tryClick('Settings: mod Meclis', page.getByRole('button', { name: /Meclis/ }))
-    await tryClick('Settings: Kaydet', page.getByRole('button', { name: 'Kaydet' }))
+    await tryClick('Settings: Bağlantı testi', page.getByRole('button', { name: 'Bağlantı testi' }))
+    await page.waitForTimeout(3000)
+    await tryClick('Settings: Yenile (modeller)', page.getByRole('button', { name: 'Yenile' }))
+    await tryClick('Settings: Gelişmiş (API anahtarlari ac)', page.getByRole('button', { name: 'Gelişmiş' }))
+    if (await page.locator('.sd-settings-advanced').isVisible()) {
+      await tryClick('Settings: anahtar gizle/goster (Groq)', page.locator('.sd-settings-provider button').first())
+    }
+    await tryClick('Settings: Kaydet (API anahtarları)', page.getByRole('button', { name: 'Kaydet' }))
     await tryClick('Settings: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
   }
 
-  // Topbar Ayarlar is not a separate topbar button; settings is opened via the drawer (verified above).
+  await tryClick('Sidebar: Yeni sohbet', page.getByRole('button', { name: 'Yeni sohbet' }))
 
-  // History: every conversation item tap + every delete button
-  const historyItems = page.locator('.sd-history-item')
-  const itemCount = await historyItems.count()
-  for (let i = 0; i < itemCount; i++) {
-    await tryClick(`Geçmiş: sohbet basligi [${i}]`, historyItems.nth(i), { tap: true })
+  await tryClick('Sidebar: Hafıza', page.getByRole('button', { name: 'Hafıza' }))
+  if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
+    await tryClick('Memory: Bunu unutma (bos)', page.getByRole('button', { name: 'Bunu unutma' }))
+    await tryClick('Memory: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
   }
-  const delButtons = page.locator('.sd-history-del')
-  const delCount = await delButtons.count()
-  for (let i = 0; i < delCount; i++) {
-    await tryClick(`Geçmiş: sil butonu [${i}]`, delButtons.nth(i))
+
+  await tryClick('Sidebar: Projeler', page.getByRole('button', { name: 'Projeler' }))
+  if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
+    await tryClick('Projects: Proje ekle (bos)', page.getByRole('button', { name: 'Proje ekle' }))
+    await tryClick('Projects: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
+  }
+
+  await tryClick('Sidebar: Görevler', page.getByRole('button', { name: 'Görevler' }))
+  if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
+    await tryClick('Todos: Ekle (bos)', page.getByRole('button', { name: 'Ekle' }))
+    await tryClick('Todos: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
+  }
+
+  await tryClick('Sidebar: Zamanli gorevler', page.getByRole('button', { name: 'Zamanli gorevler' }))
+  if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
+    await tryClick('Schedules: Ekle (bos)', page.getByRole('button', { name: 'Ekle' }))
+    await tryClick('Schedules: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
+  }
+
+  await tryClick('Sidebar: Bildirimler', page.getByRole('button', { name: 'Bildirimler' }))
+  if (await page.evaluate(() => !!document.querySelector('.sd-settings-screen'))) {
+    await tryClick('Notifications: Kapat', page.locator('.sd-settings-screen .sd-btn-ghost').first())
   }
 
   // Composer: yaz, gonder
   await page.locator('.sd-composer-input').fill('merhaba bu bir dokunma testi')
   await tryClick('Composer: gönder (ok ikonu)', page.locator('.sd-composer-box .sd-btn-primary'))
   await page.waitForTimeout(1000)
-  if (await page.locator('text=Durdur', { has: page.locator('.sd-btn-danger') }).count() > 0) {
-    await tryClick('Composer: Durdur (akisten)', page.locator('.sd-btn-danger'))
-  }
-  await page.waitForTimeout(1500)
 
-  // Conditionally visible buttons
-  await tryClick('Topbar: gorev listesi toggle', page.getByRole('button', { name: /görev/ }))
+  // Composer: Resim ekle (label), Konusarak yaz (mic)
+  await tryClick('Composer: Resim ekle', page.locator('label[htmlFor="ales-image-input"]'))
+  await tryClick('Composer: Konusarak yaz (mic)', page.locator('button[title="Konusarak yaz (tarayici destekliyorsa)"]'))
 
-  // Account: cikis (best effort; drawer may be closed after sidebar item taps)
-  await tryClick('Sidebar: Hesap (hesap karti ac)', page.getByRole('button', { name: 'Hesap' }))
-  await tryClick('Hesap: Çıkış', page.getByRole('button', { name: 'Çıkış' }))
+  // Account: cikis
+  await tryClick('Sidebar: Hesabı Sil', page.locator('.sd-settings-item').filter({ hasText: 'Hesabı Sil' }).first())
+  await tryClick('Sidebar: Çıkış', page.getByRole('button', { name: 'Çıkış' }))
 
   printResults()
 
