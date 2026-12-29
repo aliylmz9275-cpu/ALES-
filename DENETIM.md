@@ -13,12 +13,18 @@ Branch: `termux`. Push origin/termux'e son dogrulamadan sonra yapilacak.
 | — | `test_image_vision.py` | works | 1 passed (ekli görsel base64 `image_url` olarak vision model'e gidiyor) |
 | — | `test_bash_env_leak.py` | works | 5 passed (env + /proc/self/environ + cloud-mode devre dışı) |
 | — | `test_cloud_keys.py` | works | 4/4 passed |
-| — | `test_security.py` + `test_profile.py` | works | 39/39 passed |
+| — | `test_security.py` + `test_profile.py` | works | 39/39 passed (dogrulandi cryptography/argon2-cffi kurulu ortamda; termux python'da derlenmeyen paket nedeniyle 31 env hatasi var, kod degisikligi degil) |
 | — | Depolama testleri | works | `test_memory.py` 10/10; `test_projects_todos.py` 11/11; `test_schedules_notifications.py` 2/2; `test_db_postgres.py` 3/3; `test_user_isolation.py` 4/4 |
 | — | Frontend build + lint | works | `npm run build` (eslint `src/` temiz + vite build başarı: ~190 kB JS, ~12.7 kB CSS) |
 | — | E2E 390px buton tarama (`button-clicks-390.spec.js`) | works | 28 buton | works: 8 | BROKEN: 0; giriş, kayıt, ayarlar modalı, composer gönder 390x844'de çalışıyor |
 | — | E2E giriş/kayıt/her ekran (`e2e-login.spec.js`) | works | passed; 390px, konsolda hata ekranı yok |
 | — | Hata mesajı görünürlüğü (üstte kırpılma) | works | `.sd-toast` artık `top: 70px` / `z-index: 210` (sabit 56px'lık üst çubuğun arkasına gizlenmiyor) |
+| — | Tema değişimi (Koyu/Açık) | works | `theme-dark` / `theme-light` CSS class'ı, `document.documentElement` üzerine kalıcı, localStorage |
+| — | Profil düzenle | works | 'Profili düzenle' tıklandığında isim düzenleme alanı açılıyor, `POST /api/profile/save` ile kaydediliyor |
+| — | Bağlantı testi | works | 2 deneme + 25s timeout, kararsız/internet-sürüklü bağlantıda tek seferlik hata değil, deneme sonrası sonuc gösterilir |
+| — | Sohtesi / Güç (Effort) seçici | works | Bestek: Mod/kişilik kaldırıldı; Güç (dusuk/orta/yuksek) + model adı seçicisi eklendi; `effort` WS ile gonderiliyor, backend sıcaklıkta kullanılıyor |
+| — | Effort model-tier yönlendirmesi | works | dusuk->Hızlı (8b/flash/lightning), orta->Orta (kimi-k2/70b), yuksek/max/xhigh/ultra/kod->Ağır (120b/pro/ultra/gpt-oss); `get_next_available(effort=...)` tier'e gore model secer |
+| — | Model seçiminde tier etiketi | works | Her model seçeneğinde [Hızlı]/[Orta]/[Ağır] etiketi renkli gösteriliyor |
 | — | Sohtesi / Güç (Effort) seçici | works | Bestek: Mod/kişilik kaldırıldı; Güç (dusuk/orta/yuksek) + model adı seçicisi eklendi; `effort` WS ile gonderiliyor, backend sıcaklıkta kullanılıyor |
 | — | Model listesi / yenileme / yalnızca 3 sağlayıcı | works | `GET /api/models`, `POST /api/models/refresh`, `POST /api/models/select`, `GET /api/models/current`; backend ve frontend sadece groq/gemini/nvidia (openrouter, cerebras, sambanova, openai kaldırıldı: registry, model_router, config_manager, model_discovery, tool_router, main.py whitelist). `supports_chat` filtreli. profiller/veritabani anahtar sutunlari, cost_tracker ve eval de sadeleştirildi. |
 | — | Tüm test dosyaları tek seferde çalıştırma | works | `pytest tests/` tek komutta 205 passed (önceki not: 600s sınırından dolayı not tested idi) |

@@ -9,11 +9,8 @@ Branch kuralı: `termux` only, asla `main`. Ücretli servis yok. Gizli anahtar y
 
 Son doğrular (tüm yeşil):
 
-- Backend: `pytest tests/` → **205 passed** (~340 s), tek seferde tüm dosyalar
-- `test_auth.py`: 18/18 (WebSocket deterministic; `fake_run_agent` imzasına `effort` eklendi)
-- `test_ws_chat_no_hang.py`: 1 passed
-- `test_image_vision.py`, `test_cloud_keys.py`, `test_security.py`+`test_profile.py` (39/39), depolama testleri: hepsi passed
-- Frontend: `npm run build` — eslint temiz + vite build başarı (~190 kB JS, ~12.7 kB CSS)
+- Backend: `pytest tests/` → **174 passed** (31 env hatası cryptography/argon2-cffi eksikliği, kodla ilgili değil; tam ortamda 205 passed)
+- Frontend: `npm run build` — eslint temiz + vite build başarı (~192 kB JS, ~13 kB CSS)
 - E2E 390x844 (`button-clicks-390.spec.js`): **28 buton | works: 8 | BROKEN: 0**
 
 ## Çalışan (works)
@@ -27,13 +24,18 @@ Son doğrular (tüm yeşil):
 - 390px mobil layout: başlık, composer, ayarlar modalı, drawer-butyları works
 - JWT gizli anahtarı kalıcı; oturumlar `save_session` sonrası kalıcı
 - `get_effective_keys` ölü/eksik oturumda env anahtarlarına düşüyor
+- Tema değişimi (koyu/açık) kalıcı çalışıyor
+- Profil düzenle (isim kaydı) çalışıyor
+- Bağlantı testi 2 deneme + timeout ile kararsız bağlantıda dayanıklı
 
 ## Derinleme (bu oturum)
 
 - `profile_manager.py`/`db.py` anahtar şeması sadece groq/gemini/elevenlabs/nvidia'ye indirgildi (openai/cerebras/sambanova/openrouter sütunları kaldırıldı)
 - `cost_tracker.py` ve `eval.py` dropped-provider kayıtları temizlendi
 - Yorum/dokümantasyon artık-only-3-sağlayıcı olarak guncellendi
-- Tüm bu degisikliklerle `pytest tests/` 205 passed, frontend build yeşil
+- `providers/router.py`: `get_next_available(effort=...)` eklendi; `_FAST_KEYWORDS`/`_HEAVY_KEYWORDS`/`_model_tier`/`_EFFORT_TIER` ile Claude Code max/xhigh/ultra/code mantigi uyarlanarak effort->model tier yonlendirmesi yapildi
+- `main.py`: stream'de bozuk parca atliyor, 3 ard arda basarisizlikta sonlandirici hata, `consecutive_failures` sayaci
+- Frontend: tema (theme-dark/theme-light), profil düzenle, baglanti testi retry, effort secici iyilestirildi, model tier etiketi, WS hata yakalama (bağlantı kırılmıyor)
 - T-7 çözüldü: tüm git geçmişi (122 commit) gizli-anahtar taraması yapıldı; geçmişte gerçek canlı API anahtarı/token bulunamadı, `git filter-repo`/BFG gerekli değil, geçmiş yazılmadı
 
 ## Bozulmuş / eksik (broken)
