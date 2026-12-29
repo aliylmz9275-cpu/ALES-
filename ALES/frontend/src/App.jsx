@@ -366,7 +366,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Ayarlar</div>
@@ -638,7 +638,7 @@ function MemoryModal({ onClose }) {
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Hafıza</div>
@@ -772,7 +772,7 @@ function ProjectsModal({ onClose }) {
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Projeler</div>
@@ -870,7 +870,7 @@ function TodosModal({ onClose }) {
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Görevler</div>
@@ -958,7 +958,7 @@ function SchedulesModal({ onClose }) {
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Zamanlama</div>
@@ -1027,7 +1027,7 @@ function NotificationsModal({ onClose }) {
   return (
     <div className="sd-settings-screen">
       <div className="sd-settings-header">
-        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }}>
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
           <Icon name="close" size={18} />
         </button>
         <div className="sd-settings-title">Bildirimler</div>
@@ -1239,6 +1239,7 @@ export default function App() {
       connectingRef.current = false
       if (isMountedRef.current && !wsRef.current?.closedByUser) {
         setConnected(false)
+        setThinking(false)
         setLastError('Sunucu bağlantısı koptu. Yeniden deneniyor…')
         setToast({ message: 'Sunucu bağlantısı koptu, yeniden deneniyor.', type: 'error' })
         if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
@@ -1284,7 +1285,9 @@ export default function App() {
           default:
             break
         }
-      } catch {}
+      } catch (err) {
+        console.error('[ALES] ws message parse error:', err)
+      }
     }
   }, [authUser, appendMessage])
 
@@ -1363,7 +1366,10 @@ export default function App() {
   const sendMessage = async (overrideText) => {
     const text = (typeof overrideText === 'string' ? overrideText : input).trim()
     if (!text && !attachedImage) return
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setToast({ message: 'Sunucuya bağlı değil, mesaj gönderilemedi.', type: 'error' })
+      return
+    }
     let imageUrl = null
     let finalText = text
     if (attachedImage) {
@@ -1509,7 +1515,7 @@ export default function App() {
             <div key={c.id} className={`sd-drawer-item ${c.id === activeConvId ? 'active' : ''}`}
               onClick={() => { loadConversation(c.id) }}>
               <span className="sd-drawer-item-title">{c.title}</span>
-              <button className="sd-drawer-item-del" onClick={e => deleteConv(e, c.id)} title="Sil">
+              <button className="sd-drawer-item-del" onClick={e => deleteConv(e, c.id)} title="Sil" aria-label="Sohbeti sil">
                 <Icon name="delete" size={14} />
               </button>
             </div>
@@ -1550,10 +1556,10 @@ export default function App() {
 
       {/* Main: header fixed, messages scroll */}
       <header className="sd-topbar">
-        <button className="sd-btn sd-btn-ghost" onClick={() => setDrawerOpen(true)} style={{ minHeight: 44, minWidth: 44, padding: 0 }}>
+        <button className="sd-btn sd-btn-ghost" onClick={() => setDrawerOpen(true)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Menü">
           <Icon name="menu" size={20} />
         </button>
-        <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }}>
+        <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Yeni sohbet">
           <Icon name="send" size={20} />
         </button>
       </header>
@@ -1597,7 +1603,7 @@ export default function App() {
 
         {/* Scroll-to-bottom button (floating, shown when not at bottom) */}
         {!autoScroll && messages.length > 0 && (
-          <button className="sd-scroll-bottom" onClick={() => { setAutoScroll(true); scrollToBottom() }} title="Aşağıya git">
+          <button className="sd-scroll-bottom" onClick={() => { setAutoScroll(true); scrollToBottom() }} title="Aşağıya git" aria-label="Aşağıya git">
             <Icon name="send" size={16} />
           </button>
         )}
@@ -1660,7 +1666,7 @@ export default function App() {
               style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
             />
             <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-              disabled={!connected || (!input.trim() && !attachedImage)} style={{ minHeight: 44, minWidth: 44, padding: 0 }}>
+              disabled={!connected || (!input.trim() && !attachedImage)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Gönder">
               <Icon name="send" size={16} />
             </button>
           </div>
