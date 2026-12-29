@@ -388,26 +388,30 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
                 # Stream tool calls
                 if delta.tool_calls:
                     for tc in delta.tool_calls:
-                        if tc.index is not None:
-                            # New tool call started
-                            if current_tool_call is not None:
-                                tool_calls_buffer.append(current_tool_call)
+                        try:
+                            if tc.index is not None:
+                                # New tool call started
+                                if current_tool_call is not None:
+                                    tool_calls_buffer.append(current_tool_call)
 
-                            current_tool_call = {
-                                "id": tc.id or f"call_{tc.index}",
-                                "type": "function",
-                                "function": {
-                                    "name": tc.function.name or "",
-                                    "arguments": tc.function.arguments or ""
+                                current_tool_call = {
+                                    "id": tc.id or f"call_{tc.index}",
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc.function.name or "",
+                                        "arguments": tc.function.arguments or ""
+                                    }
                                 }
-                            }
-                        else:
-                            # Continuation of current tool call
-                            if current_tool_call is not None and tc.function.arguments:
-                                current_tool_call["function"]["arguments"] += tc.function.arguments
+                            else:
+                                # Continuation of current tool call
+                                if current_tool_call is not None and tc.function.arguments:
+                                    current_tool_call["function"]["arguments"] += tc.function.arguments
+                        except Exception:
+                            # A single malformed tool-call chunk (e.g. InvalidTag
+                            # from an unstable connection) must not kill the stream.
+                            continue
             except Exception:
-                # A single malformed chunk (unstable connection) must not kill
-                # the whole stream — skip it and keep forwarding.
+                # A single malformed chunk must not kill the whole stream.
                 continue
 
         # Add the last tool call
@@ -669,15 +673,28 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
         try:
             # Streaming LLM response via router's provider client
-            stream = await client.chat_completions_create(
-                model=model,
-                messages=messages,
-                tools=TOOLS,
-                tool_choice="auto",
-                max_tokens=4096,
-                temperature=temperature,
-                stream=True,
-            )
+            try:
+                stream = await client.chat_completions_create(
+                    model=model,
+                    messages=messages,
+                    tools=TOOLS,
+                    tool_choice="auto",
+                    max_tokens=4096,
+                    temperature=temperature,
+                    stream=True,
+                )
+            except Exception as e:
+                # InvalidTag / malformed response from provider on unstable
+                # connection — treat as provider failure and failover.
+                router.record_failure(provider)
+                consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    return
+                yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
+                await asyncio.sleep(1.5)
+                turn -= 1
+                continue
 
             # Process streaming response
             msg = await process_streaming_response(stream, ws, turn, provider, model)
@@ -688,6 +705,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 if consecutive_failures >= 3:
                     yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
                     return
+                yield {"type": "status", "content": "⚠️ Sağlayıcı hata verdi, yeniden deneniyor."}
                 # Brief backoff so an unstable connection doesn't hammer the
                 # provider with instant retries (repeating "api error" on UI).
                 await asyncio.sleep(1.5)

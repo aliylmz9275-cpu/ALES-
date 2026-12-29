@@ -168,7 +168,7 @@ function LoginScreen({ onAuthenticated }) {
 }
 
 // ─── SETTINGS (full screen) ──────────────────────────────────────
-function SettingsModal({ accessCode, onClose, selectedModel }) {
+function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshModels }) {
   const [showKey, setShowKey] = useState({})
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -406,7 +406,7 @@ function SettingsModal({ accessCode, onClose, selectedModel }) {
           </div>
           <div className="sd-settings-item" style={{ cursor: 'default' }}>
             <div className="sd-settings-item-lead">Model</div>
-            <div className="sd-settings-item-value">{selectedModel ? selectedModel.name : 'Otomatik (sabitleyici zincir)'}</div>
+            <div className="sd-settings-item-value">{selectedModel ? selectedModel.name : 'Seçilmedi — model listeden seçin'}</div>
           </div>
         </div>
 
@@ -462,6 +462,33 @@ function SettingsModal({ accessCode, onClose, selectedModel }) {
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
               Hiçbir API anahtarı tanımlanmamış. Ayarlar'dan en az birini ekleyin.
             </div>
+          )}
+        </div>
+
+        {/* Models section: refresh + list */}
+        <div className="sd-settings-section">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <div className="sd-settings-section-title">Modeller (groq · gemini · nvidia)</div>
+            <button className="sd-btn sd-btn-ghost" onClick={onRefreshModels} disabled={testing} style={{ padding: '6px 10px', fontSize: 11, minHeight: 32 }}>
+              Yenile
+            </button>
+          </div>
+          {models.length === 0 ? (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+              Model listesi boş. Bağlantı testi yapın veya "Yenile"ye basın.
+            </div>
+          ) : (
+            models.map(m => (
+              <div key={m.name} className="sd-settings-item" style={{ marginTop: 6, padding: 8, cursor: 'pointer' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 2 }}>
+                  {m.name}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-soft)' }}>
+                  {m.provider} · {m.context_window ? m.context_window + ' ctx' : ''} ·
+                  {m.is_working ? 'Çalışıyor' : 'Beklemede'}
+                </div>
+              </div>
+            ))
           )}
         </div>
 
@@ -1468,7 +1495,7 @@ export default function App() {
 
       {drawerOpen && <div className="sd-drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
-      {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} selectedModel={selectedModel} />}
+      {showSettings && <SettingsModal accessCode={authUser.access_code} onClose={() => setShowSettings(false)} selectedModel={selectedModel} models={models} onRefreshModels={refreshModels} />}
       {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
       {showProjects && <ProjectsModal onClose={() => setShowProjects(false)} />}
       {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
@@ -1532,25 +1559,35 @@ export default function App() {
 
         <div className="sd-composer-wrap">
           <div className="sd-composer-box">
-            <div className="sd-composer-row">
-              <label className="sd-composer-label" style={{ cursor: 'default' }}>Güç</label>
-              <select className="sd-composer-select" value={effort} onChange={e => setEffort(e.target.value)} disabled={!connected}>
-                <option value="dusuk">Dusuk — hızlı, kararlı (8b/flash)</option>
-                <option value="orta">Orta — denge (kimi-k2, 70b)</option>
-                <option value="yuksek">Yuksek — kaliteli (120b/pro/ultra)</option>
-              </select>
-              <label className="sd-composer-label" style={{ cursor: 'default', marginLeft: 8 }}>Model</label>
-              <select className="sd-composer-select" value={selectedModel ? selectedModel.name : ''} onChange={e => {
-                const m = models.find(x => x.name === e.target.value)
-                if (m) selectModel(m)
-              }} disabled={!connected || models.length === 0}>
-                <option value="">Model seçin</option>
-                {models.map(m => (
-                  <option key={m.name} value={m.name} style={{ color: modelTierColor(modelTierLabel(m)) }}>
-                    {m.name} <span style={{ fontSize: '75%', opacity: 0.7, marginLeft: 6 }}>([{modelTierLabel(m)}])</span>
-                  </option>
-                ))}
-              </select>
+            {/* Güç / Effort + Model seçici satiri — ozellestirilmis tasarim */}
+            <div className="sd-composer-controls">
+              <div className="sd-control-group">
+                <span className="sd-control-label">Güç</span>
+                <select className="sd-control-select" value={effort} onChange={e => setEffort(e.target.value)} disabled={!connected}>
+                  <option value="dusuk">Düşük — hızlı, kararlı</option>
+                  <option value="orta">Orta — dengeleyici</option>
+                  <option value="yuksek">Yüksek — kaliteli</option>
+                  <option value="max">Max — en güçlü model</option>
+                  <option value="xhigh">XHigh — çok yüksek</option>
+                  <option value="ultra">Ultra — maksimum</option>
+                  <option value="code">Kod — kod odaklı</option>
+                </select>
+              </div>
+              <div className="sd-control-group">
+                <span className="sd-control-label">Model</span>
+                <select className="sd-control-select" value={selectedModel ? selectedModel.name : ''} onChange={e => {
+                  const m = models.find(x => x.name === e.target.value)
+                  if (m) selectModel(m)
+                }} disabled={!connected || models.length === 0}>
+                  <option value="">Model seçin</option>
+                  {models.map(m => (
+                    <option key={m.name} value={m.name}>
+                      {m.name} ([{modelTierLabel(m)}])
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="sd-control-status">{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
             </div>
             {attachedImage && (
               <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>

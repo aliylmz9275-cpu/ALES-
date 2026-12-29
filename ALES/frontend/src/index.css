@@ -380,6 +380,48 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   letter-spacing: 0.3px;
 }
 
+/* Güç + Model secici kontrolleri (yeni tasarim) */
+.sd-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.sd-control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sd-control-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-soft);
+  letter-spacing: 0.3px;
+}
+.sd-control-select {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  min-width: 150px;
+  cursor: pointer;
+}
+.sd-control-select:disabled { opacity: 0.55; cursor: not-allowed; }
+.sd-control-select option { background: var(--surface); color: var(--text); padding: 6px; }
+.sd-control-status {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
 /* ── Drawer (mobile overlay, left) ── */
 .sd-drawer {
   position: fixed;
