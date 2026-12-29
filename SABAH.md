@@ -9,9 +9,9 @@ Branch kuralı: `termux` only, asla `main`. Ücretli servis yok. Gizli anahtar y
 
 Son doğrular (tüm yeşil):
 
-- Backend: `pytest tests/` → **174 passed** (31 env hatası cryptography/argon2-cffi eksikliği, kodla ilgili değil; tam ortamda 205 passed)
-- Frontend: `npm run build` — eslint temiz + vite build başarı (~192 kB JS, ~13 kB CSS)
-- E2E 390x844 (`button-clicks-390.spec.js`): **28 buton | works: 8 | BROKEN: 0**
+- Backend: `pytest tests/` → **174 passed** (31 env hatası cryptography/argon2-cffi eksikliği, kodla ilgili değil; tam ortamda 205 passed); `test_agent_loop.py` 27/27 geçti (`test_run_agent_fallback_on_error` dahil)
+- Frontend: `npm run build` — eslint temiz + vite build başarı (~194 kB JS, ~13.8 kB CSS)
+- E2E 390x844 (`image-upload-390.spec.js`): **1 passed** (kayıt/giriş, resim ekleme, composer-preview, konsol/sayfa hatası yok)
 
 ## Çalışan (works)
 
@@ -22,6 +22,10 @@ Son doğrular (tüm yeşil):
 - Model yenileme sistemi çalışıyor (`GET /api/models`, `POST /api/models/refresh`)
 - Hata mesajları (toast) üst çubuğun arkasına gizlenmiyor (`top: 70px`, `z-index: 210`)
 - 390px mobil layout: başlık, composer, ayarlar modalı, drawer-butyları works
+- Composer yeniden tasarımlandı: `sd-composer-controls` (Güç + Model seçici + bağlantı durumu), effort seçenekleri (dusuk/orta/yuksek/max/xhigh/ultra/code), model tier etiketi
+- "Otomatik" davranış tamamen kaldırıldı; model adı kullanıcı tarafından seçiliyor
+- InvalidTag / sunucuya bağlanılamıyor hata giderildi: `try/except` stream işleme, `consecutive_failures` sayacı, 3-ard-arda-son hata
+- Bağlantı testi 2 deneme + 25s timeout ile kararsız bağlantıda dayanıklı
 - JWT gizli anahtarı kalıcı; oturumlar `save_session` sonrası kalıcı
 - `get_effective_keys` ölü/eksik oturumda env anahtarlarına düşüyor
 - Tema değişimi (koyu/açık) kalıcı çalışıyor
@@ -34,8 +38,8 @@ Son doğrular (tüm yeşil):
 - `cost_tracker.py` ve `eval.py` dropped-provider kayıtları temizlendi
 - Yorum/dokümantasyon artık-only-3-sağlayıcı olarak guncellendi
 - `providers/router.py`: `get_next_available(effort=...)` eklendi; `_FAST_KEYWORDS`/`_HEAVY_KEYWORDS`/`_model_tier`/`_EFFORT_TIER` ile Claude Code max/xhigh/ultra/code mantigi uyarlanarak effort->model tier yonlendirmesi yapildi
-- `main.py`: stream'de bozuk parca atliyor, 3 ard arda basarisizlikta sonlandirici hata, `consecutive_failures` sayaci
-- Frontend: tema (theme-dark/theme-light), profil düzenle, baglanti testi retry, effort secici iyilestirildi, model tier etiketi, WS hata yakalama (bağlantı kırılmıyor)
+- `main.py`: stream'de bozuk parca atliyor, 3 ard arda basarisizlikta sonlandirici hata, `consecutive_failures` sayaci, provider hata durumunda UI'ye status eventi gonderiliyor
+- Frontend: tema (theme-dark/theme-light), profil düzenle, baglanti testi retry, effort secici iyilestirildi, model tier etiketi, WS hata yakalama (bağlantı kırılmıyor), composer yeniden tasarımlandı (sd-composer-controls), "Otomatik" kaldırıldı, model listesi + yenileme butonu ayarlara eklendi, invalid <span> in <option> HTML hatasi düzeltildi
 - T-7 çözüldü: tüm git geçmişi (122 commit) gizli-anahtar taraması yapıldı; geçmişte gerçek canlı API anahtarı/token bulunamadı, `git filter-repo`/BFG gerekli değil, geçmiş yazılmadı
 
 ## Bozulmuş / eksik (broken)
