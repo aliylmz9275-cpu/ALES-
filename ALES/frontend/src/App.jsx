@@ -1097,6 +1097,7 @@ export default function App() {
   const reconnectRef = useRef(null)
   const isMountedRef = useRef(true)
   const isUserScrollingRef = useRef(false)
+  const connectingRef = useRef(false)
 
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0]
   const messages = activeConv?.messages || []
@@ -1192,79 +1193,98 @@ export default function App() {
   }, [activeConvId])
 
   const connectWS = useCallback(async () => {
-    if (!authUser || !isMountedRef.current) return
+    if (!authUser || !isMountedRef.current || connectingRef.current) return
     if (wsRef.current?.readyState === WebSocket.OPEN) return
+    connectingRef.current = true
+    let sid = ''
+    let loginFailed = false
     try {
-      let sid = ''
-      try {
-        const lr = await authFetch(`${API_URL}/api/auth/login`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ access_code: authUser.access_code })
-        })
-        if (lr.ok) {
-          const ld = await lr.json()
-          sid = ld.session_id || ''
-          if (ld.token) localStorage.setItem('ales_token', ld.token)
-        } else {
-          localStorage.removeItem(ACCESS_CODE_KEY)
-          setAuthUser(null)
-          setConnected(false)
-          return
-        }
-      } catch {
-        localStorage.removeItem(ACCESS_CODE_KEY)
-        setAuthUser(null)
+      const lr = await authFetch(`${API_URL}/api/auth/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_code: authUser.access_code })
+      })
+      if (lr.ok) {
+        const ld = await lr.json()
+        sid = ld.session_id || ''
+        if (ld.token) localStorage.setItem('ales_token', ld.token)
+      } else {
+        loginFailed = true
+      }
+    } catch {
+      loginFailed = true
+    }
+    if (loginFailed || !sid) {
+      setConnected(false)
+      setLastError('Sunucuya bağlanılamadı. Giriş yapılamadı, internet veya sunucu sorunu olabilir.')
+      setToast({ message: 'Sunucuya bağlanılamadı (giriş hatası).', type: 'error' })
+      connectingRef.current = false
+      if (authUser) reconnectRef.current = setTimeout(connectWS, 5000)
+      return
+    }
+    if (!isMountedRef.current) {
+      connectingRef.current = false
+      return
+    }
+    const ws = new WebSocket(sid ? `${WS_URL}?session_id=${encodeURIComponent(sid)}` : WS_URL)
+    wsRef.current = ws
+    ws.onopen = () => {
+      connectingRef.current = false
+      if (isMountedRef.current) {
+        setConnected(true)
+        setLastError(null)
+      }
+    }
+    ws.onclose = () => {
+      connectingRef.current = false
+      if (isMountedRef.current && !wsRef.current?.closedByUser) {
         setConnected(false)
-        return
+        setLastError('Sunucu bağlantısı koptu. Yeniden deneniyor…')
+        setToast({ message: 'Sunucu bağlantısı koptu, yeniden deneniyor.', type: 'error' })
+        if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
       }
-      if (!isMountedRef.current) return
-      const ws = new WebSocket(sid ? `${WS_URL}?session_id=${encodeURIComponent(sid)}` : WS_URL)
-      wsRef.current = ws
-      ws.onopen = () => { if (isMountedRef.current) { setConnected(true); setLastError(null) } }
-      ws.onclose = () => {
-        if (isMountedRef.current) {
-          setConnected(false)
-          if (authUser) reconnectRef.current = setTimeout(connectWS, 3000)
+    }
+    ws.onerror = () => {
+      connectingRef.current = false
+      setConnected(false)
+      setLastError('Sunucuya bağlanılamadı. İnternet bağlantınızı ve sunucuyu kontrol edin.')
+      setToast({ message: 'Sunucuya bağlanılamadı (internet/sunucu sorunu).', type: 'error' })
+      wsRef.current?.close()
+    }
+    ws.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        switch (data.type) {
+          case 'thinking':
+            setThinking(true)
+            break
+          case 'status':
+            setThinking(true)
+            break
+          case 'response':
+            setThinking(false)
+            appendMessage({ role: 'assistant', content: data.content })
+            break
+          case 'error':
+            setThinking(false)
+            setLastError(data.content || 'Bir hata oluştu.')
+            setToast({ message: data.content || 'Bir hata oluştu.', type: 'error' })
+            if (data.content && data.content.includes('Authentication')) {
+              localStorage.removeItem(ACCESS_CODE_KEY)
+              setAuthUser(null)
+            }
+            break
+          case 'tool_call':
+          case 'tool_result':
+          case 'tool_denied':
+          case 'tool_error':
+          case 'todos':
+          case 'permission_request':
+            break
+          default:
+            break
         }
-      }
-      ws.onerror = () => { setConnected(false) }
-      ws.onmessage = (e) => {
-        try {
-          const data = JSON.parse(e.data)
-          switch (data.type) {
-            case 'thinking':
-              setThinking(true)
-              break
-            case 'status':
-              setThinking(true)
-              break
-            case 'response':
-              setThinking(false)
-              appendMessage({ role: 'assistant', content: data.content })
-              break
-            case 'error':
-              setThinking(false)
-              setLastError(data.content || 'Bir hata oluştu.')
-              setToast({ message: data.content || 'Bir hata oluştu.', type: 'error' })
-              if (data.content && data.content.includes('Authentication')) {
-                localStorage.removeItem(ACCESS_CODE_KEY)
-                setAuthUser(null)
-              }
-              break
-            case 'tool_call':
-            case 'tool_result':
-            case 'tool_denied':
-            case 'tool_error':
-            case 'todos':
-            case 'permission_request':
-              // Non-text events: keep UI responsive; no infinite loading.
-              break
-            default:
-              break
-          }
-        } catch {}
-      }
-    } catch { setConnected(false) }
+      } catch {}
+    }
   }, [authUser, appendMessage])
 
   useEffect(() => {
@@ -1273,7 +1293,10 @@ export default function App() {
     return () => {
       isMountedRef.current = false
       clearTimeout(reconnectRef.current)
-      wsRef.current?.close()
+      if (wsRef.current) {
+        wsRef.current.closedByUser = true
+        wsRef.current.close()
+      }
     }
   }, [authUser, connectWS])
 
@@ -1373,10 +1396,14 @@ export default function App() {
     localStorage.removeItem(ACCESS_CODE_KEY)
     isMountedRef.current = false
     clearTimeout(reconnectRef.current)
-    wsRef.current?.close()
-    wsRef.current = null
+    if (wsRef.current) {
+      wsRef.current.closedByUser = true
+      wsRef.current.close()
+      wsRef.current = null
+    }
     setAuthUser(null)
     setConnected(false)
+    setLastError(null)
     setConversations([{ id: `conv_${Date.now()}`, title: DEFAULT_CONV_TITLE, messages: [] }])
     setActiveConvId(`conv_${Date.now()}`)
   }

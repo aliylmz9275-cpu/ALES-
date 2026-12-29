@@ -2019,8 +2019,13 @@ async def _ales_startup():
     global _discovery
     if _discovery is None:
         _discovery = get_model_discovery()
-    await _discovery.start()
-    print(f"[MODEL DISCOVERY] started (refresh every {_discovery._refresh_interval / 3600:.0f}h)")
+    try:
+        await _discovery.start()
+        print(f"[MODEL DISCOVERY] started (refresh every {_discovery._refresh_interval / 3600:.0f}h)")
+    except Exception as e:
+        # Never let model discovery prevent the backend from starting.
+        # Chat will still work via per-connection provider selection.
+        print(f"[MODEL DISCOVERY] startup skipped (non-fatal): {e}")
 
 
 @app.on_event("shutdown")
