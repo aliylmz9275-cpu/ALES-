@@ -1080,7 +1080,7 @@ async def websocket_endpoint(ws: WebSocket):
         """
         while True:
             try:
-                user_msg, image_data, effort = await conn_state.msg_queue.get()
+                user_msg, image_data, file_data, effort = await conn_state.msg_queue.get()
             except asyncio.CancelledError:
                 return  # drain task cancelled (shutdown / disconnect)
             try:
@@ -1091,7 +1091,7 @@ async def websocket_endpoint(ws: WebSocket):
                     {"role": "user", "content": user_msg, "image": image_data},
                 )
                 conn_state.current_agent_task = asyncio.create_task(
-                    run_agent_task(user_msg, image_data, effort)
+                    run_agent_task(user_msg, image_data, file_data, effort)
                 )
                 await conn_state.current_agent_task
             except asyncio.CancelledError:
@@ -1141,6 +1141,13 @@ async def websocket_endpoint(ws: WebSocket):
                     conn_state.conversation_history.append({"role": "assistant", "content": event["content"]})
                     add_conversation_message(authenticated_session_id, {"role": "assistant", "content": event["content"]})
                     # Trim history
+                    if len(conn_state.conversation_history) > 60:
+                        conn_state.conversation_history = conn_state.conversation_history[-40:]
+                elif event["type"] == "error":
+                    # Persist the error reason in the chat transcript so it
+                    # outlives the toast.
+                    conn_state.conversation_history.append({"role": "assistant", "content": event["content"]})
+                    add_conversation_message(authenticated_session_id, {"role": "assistant", "content": event["content"]})
                     if len(conn_state.conversation_history) > 60:
                         conn_state.conversation_history = conn_state.conversation_history[-40:]
 
@@ -1194,17 +1201,19 @@ async def websocket_endpoint(ws: WebSocket):
                 raw_message = data.get("message", "")
                 user_msg = ""
                 image_data = None
+                file_data = None
                 if isinstance(raw_message, dict):
                     user_msg = raw_message.get("text", "") or ""
                     image_data = raw_message.get("image")
+                    file_data = raw_message.get("file")
                 else:
                     user_msg = str(raw_message)
-                if not user_msg.strip() and not image_data:
+                if not user_msg.strip() and not image_data and not file_data:
                     continue
 
                 # Queue the message; the drain task answers each one in order.
                 # An in-progress agent is NOT cancelled by a new message.
-                await conn_state.msg_queue.put((user_msg, image_data, data.get("effort")))
+                await conn_state.msg_queue.put((user_msg, image_data, file_data, data.get("effort")))
                 if conn_state.drain_task is None or conn_state.drain_task.done():
                     conn_state.drain_task = asyncio.create_task(_drain_message_queue())
 

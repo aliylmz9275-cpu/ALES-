@@ -67,5 +67,15 @@ mk('file', <> <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9
 // yildiz / onemli
 mk('star', <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 14 17.24 12 23 9.82 21.02 7 14.14 2 9.27 8.91 8.26" />)
 mk('mic', <> <path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" /><path d="M12 19c-3.87 0-7-3.13-7-7v-3c0-1.66 1.34-3 3-3h14c1.66 0 3 1.34 3 3v3c0 3.87-3.13 7-7 7z" /></>)
+// canli baglanti durumu icin nokta isareti (sade)
+mk('dot', <> <circle cx="12" cy="12" r="1" /></>)
+// hata / uyari dairesi
+mk('alert-circle', <> <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></>)
+// bilgi dairesi
+mk('info', <> <circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12.01" y2="16" /><line x1="12" y1="8" x2="12.01" y2="8" /></>)
+// sohbet / mesaj kutulari
+mk('chat', <> <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7c-5.8 0-10.4-4.6-10.4-10.4a8.4 8.4 0 0 1 .9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9c.7 0 1.4.1 2.1.3c3.8 1.2 6.5 5.1 6.5 9.6z" /><path d="M3 16l5-.3c.3 0 .5-.1.7-.3L17 7l-4.8 1.2c-.3.1-.5.3-.7.3L3 16z" /></>)
+// gezinti / site turu pusulasi
+mk('compass', <> <circle cx="12" cy="12" r="10" /><polygon points="12 2 15.5 9 17 9 12 15.5 10 15.5 12 2" /><line x1="12" y1="16" x2="12.01" y2="16" /></>)
 
 export default Icon

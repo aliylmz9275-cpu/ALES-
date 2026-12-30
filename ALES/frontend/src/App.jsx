@@ -1058,6 +1058,78 @@ function NotificationsModal({ onClose }) {
   )
 }
 
+// ─── SITE TURU / GEZINTI MODALI (walkthrough) ────────────────
+const TOUR_STEPS = [
+  { icon: 'chat', title: 'Sohbet', desc: 'ALES ile mesajlaşın, görsel ekleyin veya sesli girin. Yanıtlar bellek destekli gelir.' },
+  { icon: 'list', title: 'Hafıza', desc: "Drawer'dan 'Hafıza'ya girerek ALES'in hatırladıklarını görebilir, düzenleyip silebilirsiniz." },
+  { icon: 'file', title: 'Projeler', desc: 'Çalışma klasörlerinizi proje olarak kaydedin ve sohbetlerinizi ona bağlayın.' },
+  { icon: 'check', title: 'Görevler', desc: 'Yapılacakları ekleyin, tamamlandı olarak işaretleyip takip edin.' },
+  { icon: 'history', title: 'Zamanlama', desc: 'Günlük belirli saatlerde hatırlatmalar kurun.' },
+  { icon: 'star', title: 'Bildirimler', desc: 'Sistem bildirimlerini ve uyarıları görüntüleyin.' },
+  { icon: 'settings', title: 'Ayarlar', desc: 'API anahtarları, kişilik (sistem isteği), tema ve bağlantı testi.' },
+]
+
+function TourModal({ onClose }) {
+  const [step, setStep] = useState(null) // null = hoş geldin ekranı
+
+  const welcome = (
+    <>
+      <div className="sd-tour-step-icon"><Icon name="compass" size={28} /></div>
+      <div className="sd-tour-step-title">Hoş geldin, ALES</div>
+      <div className="sd-tour-step-desc">Sohbet, hafıza, projeler ve daha fazlasını adım adım keşfedin.</div>
+    </>
+  )
+
+  const current = step === null ? welcome : TOUR_STEPS[step]
+  const isLast = step === TOUR_STEPS.length - 1
+
+  return (
+    <div className="sd-tour-overlay" onClick={onClose}>
+      <div className="sd-tour-modal" onClick={e => e.stopPropagation()}>
+        <div className="sd-tour-header">
+          <div className="sd-tour-brand">
+            <div className="sd-brand-mark">A</div>
+            <div className="sd-tour-title">ALES Gezinti</div>
+          </div>
+          <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        <div className="sd-tour-body">
+          {step === null && (
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>
+              Site turuna başlamak için aşağıdaki "Başla" düğmesine basın.
+            </div>
+          )}
+          <div className="sd-tour-step">
+            <div className="sd-tour-step-icon"><Icon name={current.icon} size={26} /></div>
+            <div className="sd-tour-step-title">{current.title}</div>
+            <div className="sd-tour-step-desc">{current.desc}</div>
+          </div>
+          {step !== null && <div className="sd-tour-progress">Adım {step + 1} / {TOUR_STEPS.length}</div>}
+        </div>
+        <div className="sd-tour-nav">
+          {step === null ? (
+            <button className="sd-btn sd-btn-ghost" onClick={onClose}>Kapat</button>
+          ) : (
+            <button className="sd-btn sd-btn-ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>
+              Geri
+            </button>
+          )}
+          <button className="sd-btn sd-btn-ghost" onClick={onClose}>Kapat</button>
+          {step === null ? (
+            <button className="sd-btn sd-btn-primary" onClick={() => setStep(0)}>Başla</button>
+          ) : isLast ? (
+            <button className="sd-btn sd-btn-primary" onClick={onClose}>Tamamla</button>
+          ) : (
+            <button className="sd-btn sd-btn-primary" onClick={() => setStep(step + 1)}>İleri</button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── FEATURE EXPLORER (ALES'i farkli kılan ozellikler) ────────────────
 function FeatureExplorer({ onClose, features }) {
   return (
@@ -1387,6 +1459,25 @@ export default function App() {
     setAttachedPreview(null)
   }
 
+  const fmtSize = (bytes) => {
+    if (!bytes) return '0 B'
+    const k = 1024
+    const sizes = ['B', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(i ? 1 : 0)) + ' ' + sizes[i]
+  }
+
+  const attachFile = (e) => {
+    const file = e.target.files && e.target.files[0]
+    if (!file) return
+    setAttachedFiles(prev => [...prev, { name: file.name, size: file.size, type: file.type }])
+    e.target.value = ''
+  }
+
+  const removeFile = (name) => {
+    setAttachedFiles(prev => prev.filter(f => f.name !== name))
+  }
+
   const startVoice = () => {
     const Ctor = typeof window !== 'undefined' && (window.webkitSpeechRecognition || window.SpeechRecognition)
     if (!Ctor) {
@@ -1412,7 +1503,7 @@ export default function App() {
 
   const sendMessage = async (overrideText) => {
     const text = (typeof overrideText === 'string' ? overrideText : input).trim()
-    if (!text && !attachedImage) return
+    if (!text && !attachedImage && attachedFiles.length === 0) return
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       setToast({ message: 'Sunucuya bağlı değil, mesaj gönderilemedi.', type: 'error' })
       return
@@ -1427,9 +1518,11 @@ export default function App() {
         return
       }
     }
-    appendMessage({ role: 'user', content: finalText, image: imageUrl })
-    wsRef.current.send(JSON.stringify({ type: 'chat', message: attachedImage ? { text: finalText, image: imageUrl } : finalText, effort }))
+    appendMessage({ role: 'user', content: finalText, image: imageUrl, files: attachedFiles.length > 0 ? attachedFiles : undefined })
+    const hasFiles = attachedFiles.length > 0
+    wsRef.current.send(JSON.stringify({ type: 'chat', message: (attachedImage || hasFiles) ? { text: finalText, image: imageUrl, files: attachedFiles } : finalText, effort }))
     if (typeof overrideText !== 'string') setInput('')
+    setAttachedFiles([])
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
@@ -1606,6 +1699,9 @@ export default function App() {
           <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowFeatures(true) }}>
             <Icon name="star" size={18} /> Ozellikler
           </div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setTourOpen(true); setTourStep(null) }}>
+            <Icon name="compass" size={18} /> Gezinti
+          </div>
         </div>
       </div>
 
@@ -1618,6 +1714,7 @@ export default function App() {
       {showSchedules && <SchedulesModal onClose={() => setShowSchedules(false)} />}
       {showNotifications && <NotificationsModal onClose={() => setShowNotifications(false)} />}
       {showFeatures && <FeatureExplorer onClose={() => setShowFeatures(false)} features={features} />}
+      {tourOpen && <TourModal onClose={() => setTourOpen(false)} />}
       {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
       {/* Main: header fixed, messages scroll */}
@@ -1625,23 +1722,38 @@ export default function App() {
         <button className="sd-btn sd-btn-ghost" onClick={() => setDrawerOpen(true)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Menü">
           <Icon name="menu" size={20} />
         </button>
+        <div className="sd-brand">
+          <div className="sd-brand-mark">A</div>
+          <div className="sd-brand-name">ALES</div>
+        </div>
+        <div className={`sd-status-pill ${connected ? 'ok' : 'warn'}`}>
+          <span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>
+          {connected ? 'Bağlı' : lastError ? 'Bağlantı hatası' : 'Bağlanıyor…'}
+        </div>
         <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Yeni sohbet">
           <Icon name="send" size={20} />
         </button>
       </header>
 
+      {lastError && (
+        <div className="sd-banner" role="alert">
+          <div className="sd-banner-lead">
+            <div className="sd-banner-icon"><Icon name="alert-circle" size={18} color="var(--red)" /></div>
+            <div className="sd-banner-message">{lastError}</div>
+          </div>
+          <div className="sd-banner-actions">
+            <button className="sd-btn sd-btn-ghost" onClick={() => setLastError(null)}>Kapat</button>
+            <button className="sd-btn sd-btn-primary" onClick={retryConnection}>Yeniden deney</button>
+          </div>
+        </div>
+      )}
+
       <div className="sd-chat-wrap">
         <div className="sd-messages" ref={messagesRef} onScroll={handleScroll}>
           {messages.length === 0 && !thinking && !lastError && (
             <div className="sd-empty">
-              <div className="sd-empty-mark">A</div>
+              <div className="sd-empty-mark chat"><Icon name="chat" size={30} /></div>
               <div className="sd-empty-greeting">{getGreeting()}</div>
-            </div>
-          )}
-          {lastError && (
-            <div className="sd-empty sd-empty-error">
-              <div className="sd-empty-mark">!</div>
-              <div className="sd-empty-greeting" style={{ color: 'var(--red)' }}>{lastError}</div>
             </div>
           )}
           {messages.map((m, i) => (
@@ -1714,9 +1826,26 @@ export default function App() {
                 </button>
               </div>
             )}
+            {attachedFiles.length > 0 && (
+              <div className="sd-files-area" style={{ width: '100%', marginTop: 6 }}>
+                {attachedFiles.map(f => (
+                  <div key={f.name} className="sd-file-chip">
+                    <span className="sd-file-chip-name">{f.name}</span>
+                    <span className="sd-file-chip-size">· {fmtSize(f.size)}</span>
+                    <button className="sd-chip-remove" onClick={() => removeFile(f.name)} title="Çıkar" aria-label="Çıkar">
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
               <Icon name="file" size={18} />
               <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
+            </label>
+            <label htmlFor="ales-file-input" className="sd-btn sd-btn-ghost" title="Dosya ekle" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
+              <Icon name="file" size={18} />
+              <input id="ales-file-input" type="file" style={{ display: 'none' }} onChange={attachFile} />
             </label>
             <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
               <Icon name="mic" size={18} />
@@ -1732,7 +1861,7 @@ export default function App() {
               style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
             />
             <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-              disabled={!connected || (!input.trim() && !attachedImage)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Gönder">
+              disabled={!connected || (!input.trim() && !attachedImage && attachedFiles.length === 0)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Gönder">
               <Icon name="send" size={16} />
             </button>
           </div>
