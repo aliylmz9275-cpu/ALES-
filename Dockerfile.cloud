@@ -8,7 +8,7 @@ WORKDIR /build
 # skip its browser download so the prod build doesn't fail/stall on Render.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY ALES/frontend/package*.json ./frontend/
-RUN cd frontend && npm ci
+RUN cd frontend && npm install --no-audit --no-fund
 
 # Copy frontend source and build (output lands in /build/dist)
 COPY ALES/frontend/ ./frontend/
