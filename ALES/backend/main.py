@@ -1986,12 +1986,34 @@ async def api_profile_delete(request: Request):
 async def speak(request: Request, context: Annotated[UserContext, Depends(get_current_user_context)]):
     data = await request.json()
     text = data.get("text", "")
-    voice_id = data.get("voice", "nova")
+    voice = data.get("voice", "nova")
     if not text:
         return {"ok": False, "error": "No text"}
     try:
-        return await voice.synthesize(text, voice_id=voice_id)
-    except (OSError, ValueError, RuntimeError) as e:
+        keys = context.get_decrypted_keys()
+        loop = asyncio.get_running_loop()
+        # voice.synthesize is senkron: event loop'u kilitlememek için executor'da çalıştır.
+        audio_bytes = await loop.run_in_executor(
+            None,
+            voice.synthesize,
+            text,
+            keys.get("elevenlabs_key", ""),
+            "",  # elevenlabs_voice
+            voice,  # edge_voice
+            keys.get("openai_key", ""),
+            voice,  # openai_voice
+        )
+        if not audio_bytes:
+            return {"ok": False, "error": "Ses üretilemedi"}
+        import base64
+
+        return {
+            "ok": True,
+            "audio": base64.b64encode(audio_bytes).decode("ascii"),
+            "format": "mp3",
+        }
+    except Exception as e:
+        logger.error("/speak error", exc_info=e)
         return {"ok": False, "error": str(e)}
 
 
