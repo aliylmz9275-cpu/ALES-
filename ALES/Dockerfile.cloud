@@ -7,6 +7,10 @@
 FROM node:20-slim AS frontend-build
 WORKDIR /build
 
+# PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: playwright is a devDep (e2e tests only);
+# skip its browser download so the prod build doesn't fail/stall on Render.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
 # package*.json includes package-lock.json so `npm ci` is reproducible
 COPY frontend/package*.json ./frontend/
 RUN cd frontend && npm ci
@@ -18,7 +22,13 @@ RUN cd frontend && npm run build
 FROM python:3.11-slim AS runtime
 WORKDIR /app
 
+# Upgrade pip and install build tools
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+
+# System deps for native Python wheels (chromadb/onnxruntime etc.) on slim image
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc g++ make libssl-dev libffi-dev curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY railway/requirements_cloud.txt ./railway/requirements_cloud.txt
 RUN pip install --no-cache-dir -r railway/requirements_cloud.txt
@@ -30,6 +40,7 @@ COPY railway/ ./railway/
 COPY --from=frontend-build /build/dist ./dist
 
 ENV PORT=10000
+ENV ALES_CLOUD_MODE=1
 EXPOSE 10000
 
 # healthz at /healthz, SPA at /, WebSocket at /ws
