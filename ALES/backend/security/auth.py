@@ -363,7 +363,9 @@ def get_effective_keys(session_id: str) -> dict[str, str]:
     if data and data.get("config"):
         config_keys = data["config"]
         for k, v in config_keys.items():
-            if v and v.strip():
+            # Config can hold non-key values (personality, selected_model dict,
+            # active_project); only string values can be API keys.
+            if isinstance(v, str) and v and v.strip():
                 keys[k] = v.strip()
 
     # Fill missing keys from environment (cloud Render env vars)
