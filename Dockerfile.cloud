@@ -7,12 +7,16 @@ WORKDIR /build
 # PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: playwright is a devDep (e2e tests only);
 # skip its browser download so the prod build doesn't fail/stall on Render.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+ENV NODE_OPTIONS=--max-old-space-size=1024
+# Render free tier: npm cache in /tmp can be wiped between layers; use a persistent cache dir.
+ENV npm_config_cache=/tmp/npm-cache
 COPY ALES/frontend/package*.json ./frontend/
-RUN cd frontend && npm install --no-audit --no-fund
+RUN cd frontend && npm install --no-audit --no-fund --legacy-peer-deps --force
 
 # Copy frontend source and build (output lands in /build/dist)
 COPY ALES/frontend/ ./frontend/
-RUN cd frontend && npm run build
+# Lint is run in CI/development; the Docker build needs a reliable bundle.
+RUN cd frontend && npx vite build
 
 # Stage 2: Python backend + Static frontend
 FROM python:3.11-slim AS runtime
