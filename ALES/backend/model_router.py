@@ -36,9 +36,11 @@ Zaman asimlari config.json['timeouts'] ile ayarlanabilir. Key yoksa katman
 sessizce atlanir (bir sonrakine duşulur).
 """
 import asyncio
+import contextvars
 import re
 import time
 from collections.abc import AsyncIterator
+from contextlib import contextmanager
 
 from config_manager import (
     HEAVY_ONLY_LAYERS,
@@ -49,34 +51,24 @@ from config_manager import (
     layer_allowed,
 )
 
-# Otomatik model kesfi (model_registry.py). SAVUNMACI import: bu modul
-# olmadan da router AYNEN calisir, sadece dogrulama/otomatik duzeltme
-# devre disi kalir. Boylece yeni bir guvenilirlik katmani, var olan
-# calisan yolu dusuren tek nokta haline gelmez.
-try:
-    import model_registry
-except Exception as _e:            # pragma: no cover
-    model_registry = None
-    print(f"[ROUTER] model_registry yuklenemedi, otomatik model kesfi kapali: {_e}")
+model_registry = None
+adaptive_timeouts = None
+self_heal = None
+puter_connector = None
 
-try:
-    import adaptive_timeouts
-except Exception as _e:
-    adaptive_timeouts = None
+_session_keys_ctx: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "ales_model_router_session_keys", default=None
+)
 
-try:
-    import self_heal
-except Exception as _e:
-    self_heal = None
 
-# Big ALES orkestratoru (Puter, API anahtari YOK). SAVUNMACI import:
-# yuklenemezse "big_ales" modu normal zincir gibi davranir — mod adi
-# yuzunden sohbetin tamamen olmesi kabul edilemez.
-try:
-    import puter_connector
-except Exception as _e:            # pragma: no cover
-    puter_connector = None
-    print(f"[ROUTER] puter_connector yuklenemedi, Big ALES kapali: {_e}")
+@contextmanager
+def use_session_keys(keys: dict[str, str] | None):
+    """Temporarily bind session-effective API keys for route_vision / route_chat."""
+    token = _session_keys_ctx.set(keys or None)
+    try:
+        yield
+    finally:
+        _session_keys_ctx.reset(token)
 
 # Provider -> OpenAI-uyumlu base_url (sadece onayli saglayicilar: groq, gemini, nvidia).
 PROVIDER_ENDPOINTS = {
@@ -153,7 +145,11 @@ def _is_context_error(text) -> bool:
 def get_client(provider: str):
     """Provider icin AsyncOpenAI istemcisi (key + base_url ile). Sureli
     cache'lenir. Key yoksa None doner (caller katmani atlar)."""
-    key = get_key(PROVIDER_KEY.get(provider, ""))
+    key_name = PROVIDER_KEY.get(provider, "")
+    sess_keys = _session_keys_ctx.get()
+    key = ((sess_keys or {}).get(key_name) or "").strip() if key_name else ""
+    if not key:
+        key = get_key(key_name)
     if not key:
         return None
     base = PROVIDER_ENDPOINTS.get(provider)
@@ -161,8 +157,13 @@ def get_client(provider: str):
         return None
     cache_key = (provider, key[:8])
     if cache_key not in _clients:
+        import httpx
         from openai import AsyncOpenAI
-        _clients[cache_key] = AsyncOpenAI(base_url=base, api_key=key)
+        _clients[cache_key] = AsyncOpenAI(
+            base_url=base,
+            api_key=key,
+            http_client=httpx.AsyncClient(timeout=httpx.Timeout(60.0), follow_redirects=True),
+        )
     return _clients[cache_key]
 
 
@@ -444,7 +445,6 @@ async def _call_layer(layer: dict, messages: list, timeout: float,
                 telemetry.record_api_call(provider, False, out["elapsed"])
             except Exception:
                 pass
-            return out
             return out
     # Buraya ULASILMAMASI gerekir (UC bayrak -> en fazla uc `continue`,
     # dorduncu tur mutlaka return eder). Yine de bir gun dongude bir tur

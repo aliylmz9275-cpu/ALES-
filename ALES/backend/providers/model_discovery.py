@@ -123,6 +123,7 @@ class ModelDiscovery:
         self._lock = asyncio.Lock()
         self._http_client: httpx.AsyncClient | None = None
         self._task: asyncio.Task | None = None
+        self._init_task: asyncio.Task | None = None
         self._warmup_task: asyncio.Task | None = None
         self._running = False
 
@@ -165,31 +166,40 @@ class ModelDiscovery:
     # ── lifecycle ────────────────────────────────────────────────────
 
     async def start(self):
-        """Run initial discovery, then refresh every refresh_interval seconds.
+        """Populate fallback models immediately, then discover/refresh in background.
 
-        Models are tested once in the background and cached; subsequent
-        connections reuse the cache so chat starts streaming fast.
+        Never blocks server startup waiting on external /models endpoints.
         """
         await self._ensure_client()
-        await self.refresh_all()
+        async with self._lock:
+            if not self._models:
+                for provider in self.registry.list_providers():
+                    fb = self._fallback_models(provider)
+                    if fb:
+                        self._models[provider] = fb
         self._running = True
+        self._init_task = asyncio.create_task(self._initial_refresh())
         self._task = asyncio.create_task(self._refresh_loop())
-        self._warmup_task = asyncio.create_task(self._warmup_models())
+
+    async def _initial_refresh(self):
+        try:
+            await self.refresh_all()
+            if self._running:
+                self._warmup_task = asyncio.create_task(self._warmup_models())
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            print(f"[MODEL DISCOVERY] initial refresh skipped: {e}")
 
     async def stop(self):
         self._running = False
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-        if self._warmup_task:
-            self._warmup_task.cancel()
-            try:
-                await self._warmup_task
-            except asyncio.CancelledError:
-                pass
+        for t in (self._init_task, self._task, self._warmup_task):
+            if t:
+                t.cancel()
+                try:
+                    await t
+                except asyncio.CancelledError:
+                    pass
         if self._http_client:
             await self._http_client.aclose()
             self._http_client = None
@@ -231,25 +241,36 @@ class ModelDiscovery:
 
     async def _ensure_client(self):
         if self._http_client is None:
-            self._http_client = httpx.AsyncClient(timeout=15.0)
+            self._http_client = httpx.AsyncClient(timeout=8.0)
 
     # ── discovery ────────────────────────────────────────────────────
 
-    async def refresh_all(self) -> dict[str, list[dict[str, Any]]]:
-        """Fetch /models from every provider and rebuild the cache.
+    async def refresh_all(self, keys: dict[str, str] | None = None) -> dict[str, list[dict[str, Any]]]:
+        """Fetch /models from every provider concurrently and rebuild the cache.
 
         Returns a JSON-serializable dict {provider: [model summaries]}.
         """
         await self._ensure_client()
-        results: dict[ProviderName, list[DiscoveredModel]] = {}
-        for provider in self.registry.list_providers():
+        eff_keys = dict(get_provider_keys())
+        if keys:
+            for k, v in keys.items():
+                if v and str(v).strip():
+                    eff_keys[k] = str(v).strip()
+
+        providers = [p for p in self.registry.list_providers() if self.registry.get_config(p)]
+
+        async def _fetch_one(provider: ProviderName):
             config = self.registry.get_config(provider)
-            if not config:
-                continue
+            api_key = eff_keys.get(provider.value + "_key", "")
             try:
-                models = await self._fetch_provider_models(provider, config)
+                models = await self._fetch_provider_models(provider, config, api_key=api_key)
             except Exception:
                 models = []
+            return provider, models
+
+        fetched = await asyncio.gather(*(_fetch_one(p) for p in providers))
+        results: dict[ProviderName, list[DiscoveredModel]] = {}
+        for provider, models in fetched:
             if models:
                 results[provider] = models
             else:
@@ -265,10 +286,13 @@ class ModelDiscovery:
         return self._to_dict(results)
 
     async def _fetch_provider_models(
-        self, provider: ProviderName, config: ProviderConfig
+        self, provider: ProviderName, config: ProviderConfig, api_key: str = ""
     ) -> list[DiscoveredModel]:
         url = self._models_url(provider, config)
-        resp = await self._http_client.get(url)
+        headers = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        resp = await self._http_client.get(url, headers=headers)
         if resp.status_code != 200:
             return []
         data = resp.json()
@@ -403,13 +427,26 @@ class ModelDiscovery:
     # ── fallback ─────────────────────────────────────────────────────
 
     def _fallback_models(self, provider: ProviderName) -> list[DiscoveredModel] | None:
-        names = _FALLBACK_MODELS.get(provider.value, [])
-        if not names:
-            return None
-        return [
+        names = list(_FALLBACK_MODELS.get(provider.value, []))
+        seen = set(names)
+        out: list[DiscoveredModel] = [
             DiscoveredModel(name=n, provider=provider, source="fallback")
             for n in names
         ]
+        for cap in self.registry.list_models(provider):
+            if cap.name not in seen:
+                seen.add(cap.name)
+                out.append(
+                    DiscoveredModel(
+                        name=cap.name,
+                        provider=provider,
+                        context_window=cap.context_window,
+                        is_free=True,
+                        supports_tools=cap.supports_tools,
+                        source="fallback",
+                    )
+                )
+        return out or None
 
     # ── serialization ────────────────────────────────────────────────
 

@@ -11,6 +11,7 @@ Security features:
 - Migration support for existing plaintext profiles (SQLite)
 """
 
+import hashlib
 import os
 import sqlite3
 from datetime import datetime
@@ -147,7 +148,8 @@ def _migrate_to_v2():
                     nvidia_key_enc TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    migrated INTEGER DEFAULT 1
+                    migrated INTEGER DEFAULT 1,
+                    code_digest TEXT DEFAULT ''
                 )
             """)
             cursor.execute("INSERT INTO profiles_new SELECT * FROM profiles")
@@ -264,6 +266,61 @@ def _decrypt_keys(row: dict[str, Any]) -> dict[str, str]:
 
 
 # ─── PROFILE OPERATIONS ───
+def _code_digest(code: str) -> str:
+    """Fast indexed lookup digest; authentication still verifies Argon2id hash."""
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def _is_masked_key(val: Any) -> bool:
+    """Return True if value looks like a masked API key preview from /api/profile/me."""
+    if not isinstance(val, str):
+        return False
+    s = val.strip()
+    return s == "***" or (len(s) <= 12 and s.endswith("..."))
+
+
+def _find_profile_by_code(conn, code: str) -> dict[str, Any] | None:
+    """Find profile row using indexed digest first, then fall back to legacy rows."""
+    digest = _code_digest(code)
+    candidates = db.fetchall(
+        conn,
+        "SELECT * FROM profiles WHERE code_digest = %s AND access_code_hash IS NOT NULL",
+        (digest,),
+    )
+    for row in candidates:
+        stored_hash = row.get("access_code_hash")
+        if stored_hash and verify_access_code(code, stored_hash):
+            if needs_rehash(stored_hash):
+                new_hash = hash_access_code(code)
+                db.execute(conn, "UPDATE profiles SET access_code_hash = %s WHERE id = %s", (new_hash, row["id"]))
+                conn.commit()
+                row["access_code_hash"] = new_hash
+            return row
+
+    # Fallback: legacy rows without code_digest
+    legacy_rows = db.fetchall(
+        conn,
+        "SELECT * FROM profiles WHERE access_code_hash IS NOT NULL AND (code_digest IS NULL OR code_digest = '')",
+    )
+    for row in legacy_rows:
+        stored_hash = row.get("access_code_hash")
+        if stored_hash and verify_access_code(code, stored_hash):
+            updates = ["code_digest = %s"]
+            params: list[Any] = [digest]
+            if needs_rehash(stored_hash):
+                new_hash = hash_access_code(code)
+                updates.append("access_code_hash = %s")
+                params.append(new_hash)
+                row["access_code_hash"] = new_hash
+            params.append(row["id"])
+            db.execute(conn, f"UPDATE profiles SET {', '.join(updates)} WHERE id = %s", tuple(params))
+            conn.commit()
+            row["code_digest"] = digest
+            return row
+
+    return None
+
+
 def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None = None, **kwargs) -> dict[str, Any]:
     """Erişim koduna göre profili ve anahtarları kaydeder veya günceller (Upsert).
 
@@ -275,78 +332,76 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
 
     # Hash the access code (for new profiles)
     access_code_hash = hash_access_code(code)
+    digest = _code_digest(code)
 
-    # Normalize and encrypt keys
-    k = {}
+    # Track which keys were explicitly supplied so partial updates (e.g. profile
+    # rename or editing a single key) do not wipe untouched keys.
+    k: dict[str, Any] = {}
+    keys_supplied = keys is not None or bool(kwargs)
     if keys and isinstance(keys, dict):
         k.update(keys)
     k.update(kwargs)
-    normalized_keys = _normalize_keys(k)
+
+    supplied_cols: dict[str, str] = {}
+    for raw_k, raw_v in k.items():
+        std_key = KEY_NAME_MAP.get(raw_k.lower(), raw_k.lower())
+        if std_key not in KEY_COLUMNS:
+            continue
+        if _is_masked_key(raw_v):
+            continue  # Never overwrite a real key with masked UI placeholder
+        supplied_cols[std_key] = str(raw_v or "").strip()
+
+    normalized_keys = _normalize_keys(supplied_cols)
     encrypted_keys = _encrypt_keys(normalized_keys)
 
-    p_name = (name or f"Profil_{code[:8]}").strip()
     now = datetime.now().isoformat()
+    explicit_name = (name or "").strip()
+    final_name = explicit_name or f"Profil_{code[:8]}"
 
     with db.get_connection() as conn:
-
-        # First, try to find by plaintext access_code
-        profile_row = db.fetchone(conn, "SELECT id, access_code_hash, migrated FROM profiles WHERE access_code = %s", (code,))
+        profile_row = db.fetchone(conn, "SELECT * FROM profiles WHERE access_code = %s", (code,))
+        if not profile_row:
+            profile_row = _find_profile_by_code(conn, code)
 
         if profile_row:
             profile_id = profile_row["id"]
+            if not explicit_name and profile_row.get("name"):
+                final_name = profile_row["name"]
 
-            stored_hash = profile_row["access_code_hash"]
-            if stored_hash and needs_rehash(stored_hash):
-                new_hash = hash_access_code(code)
-                db.execute(conn, "UPDATE profiles SET access_code_hash = %s WHERE id = %s", (new_hash, profile_id))
-                stored_hash = new_hash
+            stored_hash = profile_row.get("access_code_hash")
+            set_clauses = ["name = %s", "updated_at = %s", "access_code = %s", "code_digest = %s"]
+            params: list[Any] = [final_name, now, code, digest]
+            if not stored_hash:
+                set_clauses.append("access_code_hash = %s")
+                params.append(access_code_hash)
+            elif needs_rehash(stored_hash):
+                set_clauses.append("access_code_hash = %s")
+                params.append(hash_access_code(code))
 
-            set_clauses = ["name = %s", "updated_at = %s"]
-            params = [p_name, now]
-
-            for enc_col in ENCRYPTED_KEY_COLUMNS:
-                set_clauses.append(f"{enc_col} = %s")
-                params.append(encrypted_keys[enc_col])
-
-            for plain_col in KEY_COLUMNS:
-                set_clauses.append(f"{plain_col} = ''")
+            if keys_supplied:
+                for plain_col, enc_col in zip(KEY_COLUMNS, ENCRYPTED_KEY_COLUMNS):
+                    if plain_col in supplied_cols:
+                        set_clauses.append(f"{enc_col} = %s")
+                        params.append(encrypted_keys[enc_col])
+                        set_clauses.append(f"{plain_col} = ''")
 
             params.append(profile_id)
             query = f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = %s"
             db.execute(conn, query, tuple(params))
         else:
-            rows = db.fetchall(conn, "SELECT id, access_code_hash FROM profiles WHERE access_code_hash IS NOT NULL")
-            profile_id = None
-            for row in rows:
-                stored_hash = row["access_code_hash"]
-                if stored_hash and verify_access_code(code, stored_hash):
-                    profile_id = row["id"]
-                    if needs_rehash(stored_hash):
-                        new_hash = hash_access_code(code)
-                        db.execute(conn, "UPDATE profiles SET access_code_hash = %s WHERE id = %s", (new_hash, row["id"]))
-                        conn.commit()
-                    break
-
-            if profile_id:
-                set_clauses = ["name = %s", "updated_at = %s", "access_code = %s"]
-                params = [p_name, now, code]
-                for enc_col in ENCRYPTED_KEY_COLUMNS:
-                    set_clauses.append(f"{enc_col} = %s")
-                    params.append(encrypted_keys[enc_col])
-                for plain_col in KEY_COLUMNS:
-                    set_clauses.append(f"{plain_col} = ''")
-                params.append(profile_id)
-                query = f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = %s"
-                db.execute(conn, query, tuple(params))
-            else:
-                columns = ["name", "access_code", "access_code_hash"] + ENCRYPTED_KEY_COLUMNS + KEY_COLUMNS + ["created_at", "updated_at", "migrated"]
-                placeholders = ["%s" for _ in columns]
-                values = [p_name, code, access_code_hash]
-                values.extend([encrypted_keys[col] for col in ENCRYPTED_KEY_COLUMNS])
-                values.extend(["" for _ in KEY_COLUMNS])
-                values.extend([now, now, 1])
-                query = f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join(placeholders)})"
-                db.execute(conn, query, tuple(values))
+            columns = (
+                ["name", "access_code", "access_code_hash", "code_digest"]
+                + ENCRYPTED_KEY_COLUMNS
+                + KEY_COLUMNS
+                + ["created_at", "updated_at", "migrated"]
+            )
+            placeholders = ["%s" for _ in columns]
+            values: list[Any] = [final_name, code, access_code_hash, digest]
+            values.extend([encrypted_keys[col] for col in ENCRYPTED_KEY_COLUMNS])
+            values.extend(["" for _ in KEY_COLUMNS])
+            values.extend([now, now, 1])
+            query = f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join(placeholders)})"
+            db.execute(conn, query, tuple(values))
 
         conn.commit()
 
@@ -354,8 +409,8 @@ def save_profile(access_code: str, name: str = "", keys: dict[str, Any] | None =
         "ok": True,
         "success": True,
         "access_code": code,
-        "name": p_name,
-        "message": f"'{p_name}' profili başarıyla kaydedildi.",
+        "name": final_name,
+        "message": f"'{final_name}' profili başarıyla kaydedildi.",
     }
 
 
@@ -366,18 +421,7 @@ def load_profile(access_code: str, include_encrypted: bool = False) -> dict[str,
         return {"ok": False, "success": False, "error": "Erişim kodu boş olamaz."}
 
     with db.get_connection() as conn:
-        rows = db.fetchall(conn, "SELECT * FROM profiles WHERE access_code_hash IS NOT NULL")
-
-        profile_row = None
-        for row in rows:
-            stored_hash = row["access_code_hash"]
-            if stored_hash and verify_access_code(code, stored_hash):
-                profile_row = row
-                if needs_rehash(stored_hash):
-                    new_hash = hash_access_code(code)
-                    db.execute(conn, "UPDATE profiles SET access_code_hash = %s WHERE id = %s", (new_hash, row["id"]))
-                    conn.commit()
-                break
+        profile_row = _find_profile_by_code(conn, code)
 
         if not profile_row:
             profile_row = db.fetchone(conn, "SELECT * FROM profiles WHERE access_code = %s", (code,))
@@ -466,12 +510,8 @@ def delete_profile(access_code: str) -> bool:
         return False
 
     with db.get_connection() as conn:
-        rows = db.fetchall(conn, "SELECT id, access_code_hash FROM profiles WHERE access_code_hash IS NOT NULL")
-        profile_id = None
-        for row in rows:
-            if verify_access_code(code, row["access_code_hash"]):
-                profile_id = row["id"]
-                break
+        row = _find_profile_by_code(conn, code)
+        profile_id = row["id"] if row else None
 
         if not profile_id:
             row = db.fetchone(conn, "SELECT id FROM profiles WHERE access_code = %s", (code,))
@@ -493,10 +533,8 @@ def verify_access_code_for_profile(access_code: str) -> bool:
         return False
 
     with db.get_connection() as conn:
-        rows = db.fetchall(conn, "SELECT access_code_hash FROM profiles WHERE access_code_hash IS NOT NULL")
-        for row in rows:
-            if verify_access_code(code, row["access_code_hash"]):
-                return True
+        if _find_profile_by_code(conn, code) is not None:
+            return True
 
         if db.fetchone(conn, "SELECT 1 FROM profiles WHERE access_code = %s", (code,)) is not None:
             return True

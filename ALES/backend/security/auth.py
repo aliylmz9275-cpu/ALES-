@@ -187,6 +187,26 @@ def get_user_sessions(user_id: str) -> list[str]:
     ]
 
 
+def update_user_sessions_profile(
+    user_id: str,
+    profile_name: str | None = None,
+    encrypted_keys: dict[str, str] | None = None,
+) -> int:
+    """Keep active in-memory sessions in sync after profile/key updates."""
+    updated = 0
+    for sid in get_user_sessions(user_id):
+        sess = _active_sessions.get(sid)
+        if not sess:
+            continue
+        if profile_name:
+            sess["profile_name"] = profile_name
+        if encrypted_keys is not None:
+            sess["encrypted_keys"] = dict(encrypted_keys)
+        sess["last_access"] = time.time()
+        updated += 1
+    return updated
+
+
 # ─── JWT TOKEN HANDLING ───
 def create_access_token(user_id: str, session_id: str, expires_delta: timedelta | None = None) -> str:
     """Create a JWT access token."""

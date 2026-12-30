@@ -104,8 +104,19 @@ def _create_schema(conn) -> None:
     cur.execute(_profiles_ddl())
     cur.execute(SESSIONS_DDL)
     cur.execute(USER_STORE_DDL)
+    if _use_postgres():
+        cur.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS saved_at REAL;")
+        cur.execute("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS code_digest TEXT DEFAULT '';")
+    else:
+        sess_cols = {r[1] for r in cur.execute("PRAGMA table_info(sessions)").fetchall()}
+        if "saved_at" not in sess_cols:
+            cur.execute("ALTER TABLE sessions ADD COLUMN saved_at REAL;")
+        prof_cols = {r[1] for r in cur.execute("PRAGMA table_info(profiles)").fetchall()}
+        if "code_digest" not in prof_cols:
+            cur.execute("ALTER TABLE profiles ADD COLUMN code_digest TEXT DEFAULT '';")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_profiles_access_code_hash ON profiles(access_code_hash);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_profiles_access_code ON profiles(access_code);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_profiles_code_digest ON profiles(code_digest);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_user_store_user ON user_store(user_id);")
     conn.commit()
 
@@ -159,7 +170,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     conversation_history TEXT DEFAULT '[]',
     config TEXT DEFAULT '{}',
     created_at REAL,
-    last_access REAL
+    last_access REAL,
+    saved_at REAL
 );
 """
 
@@ -202,7 +214,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     nvidia_key_enc TEXT DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    migrated INTEGER DEFAULT 1
+    migrated INTEGER DEFAULT 1,
+    code_digest TEXT DEFAULT ''
 );
 """
 
