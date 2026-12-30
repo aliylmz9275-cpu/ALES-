@@ -1058,6 +1058,46 @@ function NotificationsModal({ onClose }) {
   )
 }
 
+// ─── FEATURE EXPLORER (ALES'i farkli kılan ozellikler) ────────────────
+function FeatureExplorer({ onClose, features }) {
+  return (
+    <div className="sd-settings-screen">
+      <div className="sd-settings-header">
+        <button className="sd-btn sd-btn-ghost" onClick={onClose} style={{ padding: '6px 10px' }} aria-label="Kapat">
+          <Icon name="close" size={18} />
+        </button>
+        <div className="sd-settings-title">ALES Özellikleri</div>
+        <div className="sd-settings-spacer" />
+      </div>
+      <div className="sd-settings-list">
+        <div className="sd-settings-section">
+          <div className="sd-settings-section-title">ALES'i Farkli Kılan Şeyler</div>
+          <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-soft)' }}>
+            Diger AI sohbet uygulamalarindan ayiran benzersiz ozellikler.
+          </div>
+          {features.length > 0 ? (
+            features.map((f, i) => (
+              <div key={i} className="sd-settings-item" style={{ marginTop: 10, padding: 12, borderRadius: 10, background: 'var(--surface-elevated)', border: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <div style={{ fontSize: 16, marginTop: 2 }}>🔹</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>{f.title}</div>
+                    <div style={{ fontSize: 13, color: 'var(--text-soft)', lineHeight: 1.5 }}>{f.desc}</div>
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 10 }}>
+              Özellik listesi yüklenemedi. Yeniden deneyin.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── MAIN APP ────────────────────────────────────────────────────
 export default function App() {
   const [authChecking, setAuthChecking] = useState(true)
@@ -1078,8 +1118,13 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false)
   const [attachedImage, setAttachedImage] = useState(null)
   const [attachedPreview, setAttachedPreview] = useState(null)
+  const [attachedFiles, setAttachedFiles] = useState([])
   const [toast, setToast] = useState(null)
   const [memoryItems, setMemoryItems] = useState([])
+  const [showFeatures, setShowFeatures] = useState(false)
+  const [features, setFeatures] = useState([])
+  const [tourOpen, setTourOpen] = useState(false)
+  const [tourStep, setTourStep] = useState(null) // null = hoş geldin ekranı
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -1148,6 +1193,7 @@ export default function App() {
       })
       .catch(() => {})
     fetchModels()
+    fetchFeatures()
     return () => { ignored = true }
   }, [authUser])
 
@@ -1315,10 +1361,11 @@ export default function App() {
       if (showTodos) { setShowTodos(false); return }
       if (showSchedules) { setShowSchedules(false); return }
       if (showNotifications) { setShowNotifications(false); return }
+      if (tourOpen) { setTourOpen(false); return }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drawerOpen, showSettings, memoryOpen, showProjects, showTodos, showSchedules, showNotifications])
+  }, [drawerOpen, showSettings, memoryOpen, showProjects, showTodos, showSchedules, showNotifications, tourOpen])
 
   const attachImage = (e) => {
     const file = e.target.files && e.target.files[0]
@@ -1431,6 +1478,11 @@ export default function App() {
     setActiveConvId(`conv_${Date.now()}`)
   }
 
+  const retryConnection = () => {
+    setLastError(null)
+    connectWS()
+  }
+
   // ─── MODEL LISTESI (sadece kullanicagimiz saglayicilar: groq, gemini, nvidia) ──
   const fetchModels = async () => {
     try {
@@ -1457,6 +1509,14 @@ export default function App() {
       await authFetch(`${API_URL}/api/models/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
     } catch {}
     await fetchModels()
+  }
+
+  const fetchFeatures = async () => {
+    try {
+      const res = await authFetch(`${API_URL}/api/features`, { method: 'GET', headers: { 'Content-Type': 'application/json' } })
+      const d = await res.json()
+      if (res.ok && d.success && Array.isArray(d.features)) setFeatures(d.features)
+    } catch {}
   }
 
   const selectModel = async (m) => {
@@ -1541,6 +1601,11 @@ export default function App() {
           <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowNotifications(true) }}>
             <Icon name="star" size={18} /> Bildirimler
           </div>
+          <div className="sd-drawer-divider" />
+          <div className="sd-drawer-section-title">ALES</div>
+          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowFeatures(true) }}>
+            <Icon name="star" size={18} /> Ozellikler
+          </div>
         </div>
       </div>
 
@@ -1552,6 +1617,7 @@ export default function App() {
       {showTodos && <TodosModal onClose={() => setShowTodos(false)} />}
       {showSchedules && <SchedulesModal onClose={() => setShowSchedules(false)} />}
       {showNotifications && <NotificationsModal onClose={() => setShowNotifications(false)} />}
+      {showFeatures && <FeatureExplorer onClose={() => setShowFeatures(false)} features={features} />}
       {toast && <Toast open message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
       {/* Main: header fixed, messages scroll */}

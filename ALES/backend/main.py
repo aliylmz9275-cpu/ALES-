@@ -477,7 +477,7 @@ def memory_context(session_id: str | None = None) -> str:
     return "\n\nKULLANICI HAFIZASI (bu hatirlamlari goz bulundur):\n" + "\n".join(lines)
 
 
-async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None, effort: str | None = None):
+async def run_agent(user_message: str, ws: WebSocket = None, conversation_history: list | None = None, session_id: str | None = None, conn_state: 'ConnectionState | None' = None, image: str | None = None, file: dict | None = None, effort: str | None = None):
     """
     Strict 15-iteration ReAct loop with free-provider engine.
 
@@ -529,12 +529,6 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         yield {"type": "response", "content": content or "(Gorsel anlasilamadi.)"}
         return
 
-    if not router.providers:
-        # No provider keys available — cannot answer. Tell the UI so the
-        # user sees an actionable error instead of an infinite loading state.
-        yield {"type": "error", "content": "AI yanıtı için yapılandırılmış sağlayıcı yok. Lütfen Ayarlar'dan en az bir API anahtarı ekleyin."}
-        return
-
     # Get session-specific context
     cwd = get_user_cwd(session_id) if session_id else get_cwd()
     if not cwd:
@@ -571,7 +565,47 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(conversation_history)
+
+    # Terminal errors are surfaced both as an error event (toast) and as an
+    # assistant message in the transcript so the reason persists in chat.
+    def _terminal_error(reason: str):
+        messages.append({"role": "assistant", "content": f"⚠️ {reason}"})
+        return {"type": "error", "content": reason}
+
+    # File attachment (non-image): read its text and prepend it to the user
+    # message so the agent can answer about the file. Images are handled
+    # above via route_vision and return early.
+    if file:
+        if isinstance(file, dict):
+            file_name = file.get("name") or "eklenen dosya"
+            file_path = file.get("path") or file.get("url") or ""
+        else:
+            file_path = str(file)
+            file_name = os.path.basename(file_path) or "eklenen dosya"
+        if not file_path:
+            yield _terminal_error("Eklenti dosya yolu bulunamadi. Dosyayi tekrar ekleyip gonderin.")
+            return
+        ext = os.path.splitext(file_name)[1].lower()
+        text_exts = {".txt", ".md", ".py", ".js", ".json", ".csv", ".log"}
+        if ext not in text_exts:
+            yield _terminal_error(f"Desteklenmeyen dosya turu: {ext or '(bilinmey)'}. Lutfen .txt, .md, .py, .js, .json, .csv veya .log uzantilidir bir dosya ekleyin.")
+            return
+        file_text = execute_tool("read_file", {"path": file_path, "session_id": session_id})
+        if file_text.startswith("[ERROR]"):
+            yield _terminal_error(f"Dosya okunamadi: {file_text}")
+            return
+        if "\x00" in file_text:
+            yield _terminal_error(f"Binary dosya okunamiyor: {file_name}. Lutfen bir metin dosyasi ekleyin.")
+            return
+        user_message = f"[Ekli dosya: {file_name}]\n{file_text}\n\n---\nKullanici mesaji: {user_message}"
+
     messages.append({"role": "user", "content": user_message})
+
+    if not router.providers:
+        # No provider keys available — cannot answer. Tell the UI so the
+        # user sees an actionable error instead of an infinite loading state.
+        yield _terminal_error("Yapılandırılmış AI sağlayıcısı yok. Lütfen Ayarlar'dan en az bir API anahtarı ekleyin.")
+        return
 
     # Get initial model from router for ContextManager and plan creation
     first_provider, first_client, first_model = await router.get_next_available()
@@ -666,7 +700,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         if not provider:
             # All providers are temporarily unhealthy — surface an error so
             # the UI doesn't stay in an infinite loading state.
-            yield {"type": "error", "content": "Tüm sağlayıcılar geçici olarak kullanılamıyor. Lütfen kısa bir süre sonra tekrar deneyin."}
+            yield _terminal_error("Tüm sağlayıcılar geçici olarak kullanılamıyor. Lütfen kısa bir süre sonra tekrar deneyin.")
             return
 
         yield {"type": "thinking", "content": f"Turn {turn}/{MAX_AGENT_TURNS} · {provider}:{model}"}
@@ -689,7 +723,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
-                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    yield _terminal_error(f"{provider}:{model} sunucusuna baglanilamadi veya model yanit vermiyor. Internet baglantinizi ve API anahtarınızı kontrol edip tekrar deneyin.")
                     return
                 yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
                 await asyncio.sleep(1.5)
@@ -705,7 +739,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
-                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    yield _terminal_error(f"{provider}:{model} sunucusuna baglanilamadi veya model yanit vermiyor. Internet baglantinizi ve API anahtarınızı kontrol edip tekrar deneyin.")
                     return
                 yield {"type": "status", "content": f"⚠️ Sağlayıcı hata verdi, yeniden deneniyor ({type(e).__name__})."}
                 await asyncio.sleep(1.5)
@@ -716,7 +750,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
-                    yield {"type": "error", "content": "Sunucuya bağlanılamıyor / model yanıt vermiyor. İnternet bağlantınızı kontrol edip tekrar deneyin."}
+                    yield _terminal_error(f"{provider}:{model} sunucusuna baglanilamadi veya model yanit vermiyor. Internet baglantinizi ve API anahtarınızı kontrol edip tekrar deneyin.")
                     return
                 yield {"type": "status", "content": "⚠️ Sağlayıcı hata verdi, yeniden deneniyor."}
                 # Brief backoff so an unstable connection doesn't hammer the
@@ -855,7 +889,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                                 # HOOK: post_tool
                                 raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                                 observation = f"Observation:\n{raw_out}"
-                                yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                                yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                                 tool_executed = True
                         else:
                             # Command is allowed, execute directly
@@ -866,7 +900,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                             observation = f"Observation:\n{raw_out}"
-                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
                     # Check file write permission for write_file and edit_file
@@ -884,7 +918,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                             observation = f"Observation:\n{raw_out}"
-                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
                     # Check sub-agent permission for task tool
@@ -902,7 +936,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                             observation = f"Observation:\n{raw_out}"
-                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                            yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
                     # TODO_WRITE: also broadcast todos to UI
@@ -931,7 +965,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         # HOOK: post_tool
                         raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
                         observation = f"Observation:\n{raw_out}"
-                        yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:3000]}
+                        yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                         tool_executed = True
 
                 except Exception as e:
@@ -1008,6 +1042,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             turn -= 1
             continue
 
+    messages.append({"role": "assistant", "content": "⚠️ Maksimum tur sayısına (15) ulaşıldı. Görev tamamlanmamış olabilir."})
     yield {"type": "response", "content": "⚠️ Maksimum tur sayısına (15) ulaşıldı. Görev tamamlanmamış olabilir."}
 
 
@@ -1080,7 +1115,7 @@ async def websocket_endpoint(ws: WebSocket):
         conn_state.cwd = context.cwd or get_cwd()
         set_user_cwd(authenticated_session_id, conn_state.cwd)
 
-    async def run_agent_task(user_msg: str, image: str | None = None, effort: str | None = None):
+    async def run_agent_task(user_msg: str, image: str | None = None, file: dict | None = None, effort: str | None = None):
         """Run agent and send events to WebSocket.
 
         Plain chat must never hang: if the model sends nothing for 45 seconds,
@@ -1096,7 +1131,7 @@ async def websocket_endpoint(ws: WebSocket):
         watchdog_task: asyncio.Task | None = None
 
         async def _run_and_forward():
-            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image, effort=effort):
+            async for event in run_agent(user_msg, ws, conn_state.conversation_history, authenticated_session_id, conn_state, image=image, file=file, effort=effort):
                 conn_state.last_activity = time.time()
                 if conn_state.cancel_flag:
                     await ws.send_json({"type": "status", "content": "⏹️ Agent cancelled by user"})
@@ -1667,6 +1702,64 @@ def _cloud_code_allowed(access_code: str) -> bool:
 @app.get("/healthz")
 async def healthz():
     return {"ok": True}
+
+
+@app.get("/api/features")
+async def api_features():
+    """ALES'i diğer AI sohbet uygulamalarından ayiran benzersiz ozellikler."""
+    return {
+        "success": True,
+        "features": [
+            {
+                "id": "access_code_auth",
+                "title": "Erişim Kodu Kimlik Doğrulama",
+                "desc": "Kullanıcı adı/şifre yok — sadece bir erişim kodu ile giriş. Şifre sıfırlama yok, tek kod her şeye yetiyor.",
+                "icon": "key",
+            },
+            {
+                "id": "multi_provider",
+                "title": "Çoklu AI Sağlayıcı",
+                "desc": "Groq, Gemini ve NVIDIA'dan aynı anda model seçebilirsin. Her sohbette farklı sağlayıcı kullanabilirsin.",
+                "icon": "settings",
+            },
+            {
+                "id": "local_memory",
+                "title": "Yerel Hafıza",
+                "desc": "Sohbetlerin tarayıcıda saklanır, sunucuya gitmez. 'Bunu unutma' ile kalıcı notlar ekleyebilirsin.",
+                "icon": "list",
+            },
+            {
+                "id": "projects",
+                "title": "Proje Bazlı Sohbet",
+                "desc": "Her sohbet için farklı proje ve çalışma dizini seçebilirsin. Projeye özel CLASS dosyası ve hafıza.",
+                "icon": "file",
+            },
+            {
+                "id": "todos_schedules",
+                "title": "Görev ve Zamanlama",
+                "desc": "Yapılacaklar listesi ve günlük zamanlanmış hatırlatıcılar. ALES sana hatırlatır.",
+                "icon": "check",
+            },
+            {
+                "id": "image_chat",
+                "title": "Görüşlü Sohbet",
+                "desc": "Görsel ekleyip hakkında sohbet edebilirsin. 2 MB'ye kadar resim desteklenir.",
+                "icon": "file",
+            },
+            {
+                "id": "voice_input",
+                "title": "Konuşarak Yazma",
+                "desc": "Tarayıcı üzerinden sesli giriş yapabilirsin (webkitSpeechRecognition destekleyen tarayıcılar).",
+                "icon": "mic",
+            },
+            {
+                "id": "connection_test",
+                "title": "Bağlantı Testi",
+                "desc": "Tüm AI sağlayıcılarının bağlantısını tek seferde test edebilir ve sonuçları görebilirsin.",
+                "icon": "star",
+            },
+        ],
+    }
 
 
 @app.post("/api/auth/login")
