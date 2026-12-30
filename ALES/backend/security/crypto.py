@@ -50,7 +50,24 @@ def _derive_master_key(password: bytes, salt: bytes) -> bytes:
 
 
 def _get_or_create_master_key() -> bytes:
-    """Get or create the master encryption key."""
+    """Get or create the master encryption key.
+
+    Priority: ALES_MASTER_KEY env var (persistent across Render redeploys)
+    > disk file (local dev; ephemeral on Render free tier).
+    """
+    # 1. Environment variable — survives Render disk resets/redeploys
+    env_key = os.environ.get("ALES_MASTER_KEY", "").strip()
+    if env_key:
+        try:
+            return base64.b64decode(env_key)
+        except Exception:
+            # Fall back to raw bytes, padded/truncated to KEY_SIZE
+            raw = env_key.encode("utf-8")
+            if len(raw) >= KEY_SIZE:
+                return raw[:KEY_SIZE]
+            return raw.ljust(KEY_SIZE, b"\0")
+
+    # 2. Disk file (local development; wiped on Render free tier restart)
     if _MASTER_KEY_PATH.exists():
         try:
             return _MASTER_KEY_PATH.read_bytes()
@@ -60,12 +77,11 @@ def _get_or_create_master_key() -> bytes:
     # Generate new master key
     master_key = secrets.token_bytes(KEY_SIZE)
     _MASTER_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _MASTER_KEY_PATH.write_bytes(master_key)
-    # Restrict permissions on Unix
     try:
+        _MASTER_KEY_PATH.write_bytes(master_key)
         os.chmod(_MASTER_KEY_PATH, 0o600)
     except OSError as e:
-        logger.warning("Failed to set permissions on master key file: %s", e)
+        logger.warning("Failed to persist master key to disk: %s", e)
     return master_key
 
 

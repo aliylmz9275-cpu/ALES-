@@ -94,7 +94,7 @@ class UserContext:
             if v and is_encrypted(v):
                 try:
                     keys[k] = decrypt_data(v)
-                except (ValueError, TypeError, RuntimeError) as e:
+                except Exception as e:  # InvalidTag etc. — key can't be decrypted
                     logger.debug("Failed to decrypt key %s: %s", k, e)
                     keys[k] = ""
             else:
@@ -336,7 +336,7 @@ def decrypt_user_keys(encrypted_keys: dict[str, str]) -> dict[str, str]:
         if v and is_encrypted(v):
             try:
                 decrypted[k] = decrypt_data(v)
-            except (ValueError, TypeError) as e:
+            except Exception as e:  # InvalidTag etc. — key can't be decrypted
                 logger.debug("Failed to decrypt key %s: %s", k, e)
                 decrypted[k] = ""
         else:
