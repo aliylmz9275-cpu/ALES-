@@ -11,7 +11,9 @@ ENV NODE_OPTIONS=--max-old-space-size=1024
 # Render free tier: npm cache in /tmp can be wiped between layers; use a persistent cache dir.
 ENV npm_config_cache=/tmp/npm-cache
 COPY ALES/frontend/package*.json ./frontend/
-RUN cd frontend && npm install --no-audit --no-fund --legacy-peer-deps --force
+# package-lock.json was generated on macOS and lacks @rollup/rollup-linux-x64-gnu
+# which the Linux build container needs. Delete it so npm resolves fresh for Linux.
+RUN cd frontend && rm -f package-lock.json && npm install --no-audit --no-fund --legacy-peer-deps
 
 # Copy frontend source and build (output lands in /build/dist)
 COPY ALES/frontend/ ./frontend/

@@ -16,7 +16,9 @@ ENV npm_config_cache=/tmp/npm-cache
 
 # package*.json includes package-lock.json so `npm ci` is reproducible
 COPY frontend/package*.json ./frontend/
-RUN cd frontend && npm install --no-audit --no-fund --legacy-peer-deps --force
+# package-lock.json was generated on macOS and lacks @rollup/rollup-linux-x64-gnu
+# which the Linux build container needs. Delete it so npm resolves fresh for Linux.
+RUN cd frontend && rm -f package-lock.json && npm install --no-audit --no-fund --legacy-peer-deps
 
 COPY frontend/ ./frontend/
 # Lint is run in CI/development; the Docker build needs a reliable bundle.
