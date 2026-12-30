@@ -1205,7 +1205,11 @@ async def websocket_endpoint(ws: WebSocket):
                 if isinstance(raw_message, dict):
                     user_msg = raw_message.get("text", "") or ""
                     image_data = raw_message.get("image")
-                    file_data = raw_message.get("file")
+                    file_data = raw_message.get("file") or raw_message.get("files")
+                    # Normalize: frontend may send a list under "files"; backend
+                    # expects a single file dict. Take the first one.
+                    if isinstance(file_data, list) and file_data:
+                        file_data = file_data[0]
                 else:
                     user_msg = str(raw_message)
                 if not user_msg.strip() and not image_data and not file_data:
