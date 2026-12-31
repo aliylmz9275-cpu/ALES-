@@ -375,9 +375,12 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
 
                 delta = chunk.choices[0].delta
 
-                # Stream content tokens
-                if delta.content:
-                    content_buffer += delta.content
+                # Stream content tokens. Some providers (e.g. NVIDIA Nemotron)
+                # don't declare `content` on the delta — use getattr so a
+                # missing field doesn't raise AttributeError and kill the stream.
+                content = getattr(delta, 'content', None)
+                if content:
+                    content_buffer += content
                     # Check for thought tags in streaming content
                     if "<thought>" in content_buffer and "</thought>" in content_buffer:
                         thoughts, _ = _extract_thoughts(content_buffer)
