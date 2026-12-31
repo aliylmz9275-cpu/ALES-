@@ -384,6 +384,11 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
                         for th in thoughts:
                             if ws:
                                 await ws.send_json({"type": "thought", "content": th})
+                # Some providers (e.g. NVIDIA Nemotron) return reasoning in a
+                # separate field instead of content. Fall back to it so the
+                # user sees a response rather than nothing.
+                elif getattr(delta, 'reasoning_content', None):
+                    content_buffer += delta.reasoning_content
 
                 # Stream tool calls
                 if delta.tool_calls:
@@ -1124,6 +1129,7 @@ async def websocket_endpoint(ws: WebSocket):
         events, and waiting permission prompts, are NOT killed.
         """
         IDLE_TIMEOUT = 45.0
+        OVERALL_TIMEOUT = 110.0  # Hard deadline for the entire response
         conn_state.cancel_flag = False
         conn_state.last_activity = time.time()
         conn_state.idle_paused = False
@@ -1167,8 +1173,22 @@ async def websocket_endpoint(ws: WebSocket):
         forward_task = asyncio.create_task(_run_and_forward())
         watchdog_task = asyncio.create_task(_watchdog())
 
-        try:
+        async def _race():
             await asyncio.wait([forward_task, watchdog_task], return_when=asyncio.FIRST_COMPLETED)
+
+        try:
+            await asyncio.wait_for(_race(), timeout=OVERALL_TIMEOUT)
+        except asyncio.TimeoutError:
+            # Overall deadline exceeded — cancel everything and surface an error
+            # so the user sees something instead of endless dots.
+            for t in (forward_task, watchdog_task):
+                if t and not t.done():
+                    t.cancel()
+            try:
+                await ws.send_json({"type": "error", "content": "Yanıt üretme süresi aşıldı, lütfen tekrar deneyin."})
+            except Exception:
+                pass
+            return
         except asyncio.CancelledError:
             raise
         finally:

@@ -1220,6 +1220,7 @@ export default function App() {
   const isMountedRef = useRef(true)
   const isUserScrollingRef = useRef(false)
   const connectingRef = useRef(false)
+  const thinkingTimeoutRef = useRef(null)
 
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0]
   const messages = activeConv?.messages || []
@@ -1361,6 +1362,7 @@ export default function App() {
     }
     ws.onclose = () => {
       connectingRef.current = false
+      if (thinkingTimeoutRef.current) { clearTimeout(thinkingTimeoutRef.current); thinkingTimeoutRef.current = null }
       if (isMountedRef.current && !wsRef.current?.closedByUser) {
         setConnected(false)
         setThinking(false)
@@ -1387,10 +1389,12 @@ export default function App() {
             setThinking(true)
             break
           case 'response':
+            if (thinkingTimeoutRef.current) { clearTimeout(thinkingTimeoutRef.current); thinkingTimeoutRef.current = null }
             setThinking(false)
             appendMessage({ role: 'assistant', content: data.content })
             break
           case 'error':
+            if (thinkingTimeoutRef.current) { clearTimeout(thinkingTimeoutRef.current); thinkingTimeoutRef.current = null }
             setThinking(false)
             setLastError(data.content || 'Bir hata oluştu.')
             setToast({ message: data.content || 'Bir hata oluştu.', type: 'error' })
@@ -1548,6 +1552,16 @@ export default function App() {
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
+
+    // Overall safety timeout: if the backend never replies (hang, stall,
+    // slow stream), stop showing dots and show an error instead.
+    if (thinkingTimeoutRef.current) clearTimeout(thinkingTimeoutRef.current)
+    thinkingTimeoutRef.current = setTimeout(() => {
+      thinkingTimeoutRef.current = null
+      setThinking(false)
+      setLastError('Yanıt alınamadı, sunucu çok yavaş veya yanıt vermiyor. Lütfen tekrar deneyin.')
+      setToast({ message: 'Yanıt alınamadı, lütfen tekrar deneyin.', type: 'error' })
+    }, 110000)
   }
 
   const createNewChat = () => {
