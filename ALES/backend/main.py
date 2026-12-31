@@ -636,7 +636,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     # Guc/effort -> sicaklik (dusuk=daha kararlı, yuksek=daha yaratici).
     # Varsayilan "orta". Sohbette secilmezse eski davranis (0.1) korunur.
     if effort:
-        temperature = {"dusuk": 0.4, "orta": 0.7, "yuksek": 1.0}.get(effort.strip().lower(), 0.7)
+        temperature = {"dusuk": 0.4, "orta": 0.7, "yuksek": 1.0, "max": 1.0, "xhigh": 1.0, "ultra": 1.0, "kod": 1.0, "code": 1.0}.get(effort.strip().lower(), 0.7)
     else:
         temperature = 0.1
 
@@ -651,9 +651,10 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         # Loop guard: check for stalls and repeated tools
         should_continue, reason = loop_guard.should_continue()
         if not should_continue:
-            # For plain chat (no tools used yet), just end silently —
-            # the answer will come on the next turn or as empty.
+            # Never leave the user in an infinite "thinking" state with no
+            # reply. Surface the reason as an error so the UI can show it.
             if not used_tools:
+                yield _terminal_error(f"Yanıt üretilemedi: {reason or 'maksimum tur sayısına ulaşıldı'}. Lütfen tekrar deneyin.")
                 return
             yield {"type": "response", "content": f"⚠️ {reason}. Görev tamamlanmamış olabilir."}
             return
@@ -672,14 +673,14 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             for prov in router.providers.values():
                 if prov.is_healthy:
                     compact_client = prov.client
-                    compact_model = prov.default_model
+                    compact_model = prov.model
                     compact_provider = prov.name
                     break
             if compact_client:
                 messages = await auto_compact(messages, (compact_provider, compact_client, compact_model))
             else:
                 # Fallback: simple truncation
-                messages = context_mgr.truncate_to_fit(messages)
+                messages = context_mgr.trim_to_fit(messages)
             yield {"type": "status", "content": "✅ Auto-compact tamamlandı."}
 
         # Get next available provider from router (handles failover)
@@ -1032,7 +1033,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         next_step = plan_manager._current_plan.steps[plan_manager._current_plan.current_step]
                         yield {"type": "status", "content": f"▶️ Next step: {next_step.description}"}
 
-        except BaseException as e:  # noqa: BLE001
+        except Exception as e:  # was BaseException — CancelledError must propagate so stop/watchdog work
             # Router handles failover via circuit breaker. Surface the error
             # so the user sees something happened instead of a silent retry,
             # then continue to the next turn/provider.
@@ -1970,11 +1971,13 @@ async def api_models_select(request: Request, context: Annotated[UserContext, De
     data = await request.json()
     provider = (data.get("provider") or "").strip()
     model = (data.get("model") or "").strip()
-    if not provider or not model:
-        return JSONResponse({"success": False, "error": "provider ve model gerekli"}, status_code=400)
     _sdata = get_session_data(context.session_id) or {}
     cfg = dict(_sdata.get("config") or {})
-    cfg["selected_model"] = {"provider": provider, "model": model}
+    if provider and model:
+        cfg["selected_model"] = {"provider": provider, "model": model}
+    else:
+        # Reset: clear selected_model so automatic chain is used again
+        cfg["selected_model"] = None
     update_session_data(context.session_id, {"config": cfg})
     save_session(context.session_id)
     return {"success": True, "selected_model": cfg["selected_model"]}

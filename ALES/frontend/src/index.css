@@ -337,6 +337,16 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   color: var(--green);
 }
 
+/* ALES ayrimciligi chipi (basliga yaninda) */
+.sd-features-label {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
 /* ── Chat area ── */
 .sd-chat-wrap {
   flex: 1;
@@ -453,6 +463,70 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   0%, 100% { opacity: 0.55; transform: scale(1); }
   50% { opacity: 1; transform: scale(1.15); }
 }
+
+/* ── AI iç durumu (düşünce / araç çağrıları) ── */
+.sd-thought {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 85%;
+  padding: 7px 12px;
+  background: var(--surface-elevated);
+  color: var(--text-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-xs);
+  font-style: italic;
+  line-height: 1.5;
+  margin-bottom: 2px;
+}
+
+.sd-tool-card {
+  display: inline-block;
+  max-width: 90%;
+  margin: 4px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  font-size: var(--text-xs);
+}
+.sd-tool-card-denied { border-color: var(--red-soft); background: var(--red-soft); }
+.sd-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 700;
+  color: var(--text);
+}
+.sd-tool-card-denied .sd-tool-head { color: var(--red); border-bottom-color: rgba(0,0,0,0.15); }
+.sd-tool-name { letter-spacing: 0.2px; }
+.sd-tool-chip {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.sd-tool-chip { background: var(--accent-soft); color: var(--accent); }
+.sd-tool-chip-ok { background: rgba(34,197,94,0.12); color: #16a34a; }
+.sd-tool-chip-denied { background: rgba(239,68,68,0.12); color: var(--red); }
+.sd-tool-args pre, .sd-tool-result pre {
+  margin: 0;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-soft);
+  background: var(--surface-elevated);
+}
+.sd-tool-args pre { border-top: 1px solid var(--line); color: var(--text); }
+.sd-tool-card-denied .sd-tool-args pre, .sd-tool-card-denied .sd-tool-result pre { background: transparent; border-top-color: rgba(0,0,0,0.1); color: var(--text-soft); }
 
 /* ── Error banner (fixed under topbar) ── */
 .sd-banner {
@@ -683,11 +757,13 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   padding-right: var(--space-1);
 }
 .sd-drawer-item-del {
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity var(--trans-fast);
   color: var(--red-soft);
 }
-.sd-drawer-item:hover .sd-drawer-item-del { opacity: 1; }
+.sd-drawer-item:hover .sd-drawer-item-del,
+.sd-drawer-item:active .sd-drawer-item-del,
+.sd-drawer-item:focus-within .sd-drawer-item-del { opacity: 1; }
 
 /* ── Settings (full screen) ── */
 .sd-settings-screen {
@@ -879,6 +955,18 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   .sd-empty { padding: var(--space-4); }
 }
 
+/* Composer on narrow phones (390px): stack controls, keep buttons reachable */
+@media (max-width: 420px) {
+  .sd-composer-wrap { padding: 8px 12px; }
+  .sd-composer-box { gap: 6px; align-items: flex-start; }
+  .sd-composer-controls { flex-direction: column; align-items: stretch; gap: 6px; width: auto; margin-bottom: 6px; }
+  .sd-control-select { min-width: auto; flex: 1; }
+  .sd-control-status { margin-left: 0; width: auto; text-align: center; }
+  .sd-composer-input { min-height: 40px; font-size: var(--text-sm); }
+  .sd-composer-box .sd-btn-primary,
+  .sd-composer-box .sd-btn-ghost { min-height: 40px; min-width: 40px; }
+}
+
 /* ── Focus improvements ── */
 .sd-input:focus-visible, .sd-composer-input:focus-visible, .sd-control-select:focus-visible {
   outline: 2px solid var(--accent);
@@ -970,7 +1058,13 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
   align-items: center;
   justify-content: center;
   box-shadow: var(--shadow-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  cursor: pointer;
 }
+.sd-scroll-bottom:hover { background: var(--surface-hover); border-color: var(--line-hover); color: var(--accent); }
+.sd-scroll-bottom:hidden { display: none; }
 
 /* ═══ Site Turu / Gezinti modal ═══ */
 .sd-tour-overlay {

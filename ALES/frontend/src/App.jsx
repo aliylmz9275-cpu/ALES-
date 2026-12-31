@@ -50,7 +50,7 @@ function renderMarkdown(text) {
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>')
-  html = html.replace(/_([^_]+)_/g, '<em>$1</em>')
+  // '_..._' emphasis would snake_case (e.g. max_tokens) — *...* already covers italic.
   html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   html = html.replace(/^### (.*$)/gm, '<h3>$1</h3>')
   html = html.replace(/^## (.*$)/gm, '<h2>$1</h2>')
@@ -401,7 +401,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
               <div className="sd-settings-item-value">Profili düzenle</div>
             </div>
           )}
-          <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <div className="sd-settings-item" style={{ cursor: 'pointer' }} onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('ales_theme', next); setTheme(next) }}>
             <div className="sd-settings-item-lead">Görünüm</div>
             <div className="sd-settings-item-value">{theme === 'dark' ? 'Koyu tema' : 'Açık tema'}</div>
           </div>
@@ -418,9 +418,9 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
             ALES’in her sohbetteki başlangıç sessi ve kıvrımı. Boş bırakılırsa varsayılan kullanılır.
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-            <input type="checkbox" checked={personaEnabled}
+            <input id="ales-persona-enabled" type="checkbox" checked={personaEnabled}
               onChange={e => setPersonaEnabled(e.target.checked)} />
-            <label style={{ cursor: 'pointer', margin: 0 }}>Özel sistem isteğini etkinleştir</label>
+            <label htmlFor="ales-persona-enabled" style={{ cursor: 'pointer', margin: 0 }}>Özel sistem isteğini etkinleştir</label>
           </div>
           <textarea
             className="sd-input"
@@ -563,8 +563,10 @@ function MemoryModal({ onClose }) {
     authFetch(`${API_URL}/api/memory`)
       .then(async r => {
         const d = await r.json()
-        if (r.ok && Array.isArray(d.items)) setItems(d.items)
-        else setToast({ message: d.error || 'Hafıza yüklenemedi.', type: 'error' })
+        if (!ignored) {
+          if (r.ok && Array.isArray(d.items)) setItems(d.items)
+          else setToast({ message: d.error || 'Hafıza yüklenemedi.', type: 'error' })
+        }
       })
       .catch(() => setToast({ message: 'Sunucuya bağlanılamadı.', type: 'error' }))
     return () => { ignored = true }
@@ -704,7 +706,7 @@ function ProjectsModal({ onClose }) {
     authFetch(`${API_URL}/api/projects`)
       .then(async r => {
         const d = await r.json()
-        if (r.ok && d.success) {
+        if (!ignored && r.ok && d.success) {
           setProjects(d.projects || [])
           setActive(d.active || null)
         }
@@ -828,7 +830,7 @@ function TodosModal({ onClose }) {
     authFetch(`${API_URL}/api/todos`)
       .then(async r => {
         const d = await r.json()
-        if (r.ok && Array.isArray(d.todos)) setTodos(d.todos)
+        if (!ignored && r.ok && Array.isArray(d.todos)) setTodos(d.todos)
       })
       .catch(() => {})
     return () => { ignored = true }
@@ -1197,6 +1199,8 @@ export default function App() {
   const [features, setFeatures] = useState([])
   const [tourOpen, setTourOpen] = useState(false)
   const [tourStep, setTourStep] = useState(null) // null = hoş geldin ekranı
+  // Permission request pending from backend (bash tool etc.). { tool_call_id, command, reason }
+  const [pendingPermission, setPendingPermission] = useState(null)
 
   const [conversations, setConversations] = useState(() => {
     try {
@@ -1261,7 +1265,7 @@ export default function App() {
     authFetch(`${API_URL}/api/memory`)
       .then(async r => {
         const d = await r.json()
-        if (r.ok && Array.isArray(d.items)) setMemoryItems(d.items)
+        if (!ignored && r.ok && Array.isArray(d.items)) setMemoryItems(d.items)
       })
       .catch(() => {})
     fetchModels()
@@ -1297,8 +1301,10 @@ export default function App() {
   }, [messages.length, thinking, autoScroll, scrollToBottom])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages.length])
+    if (messages.length > 0 && autoScroll) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [messages.length, autoScroll])
 
   const appendMessage = useCallback((msg) => {
     setConversations(prev => prev.map(c => {
@@ -1393,12 +1399,25 @@ export default function App() {
               setAuthUser(null)
             }
             break
+          case 'thought':
+            appendMessage({ role: 'assistant', kind: 'thought', content: data.content || '' })
+            break
           case 'tool_call':
+            appendMessage({ role: 'assistant', kind: 'tool_call', tool: data.tool, args: data.args })
+            break
           case 'tool_result':
+            appendMessage({ role: 'assistant', kind: 'tool_result', tool: data.tool, result: data.result })
+            break
           case 'tool_denied':
+            appendMessage({ role: 'assistant', kind: 'tool_denied', tool: data.tool, reason: data.reason })
+            break
           case 'tool_error':
+            appendMessage({ role: 'assistant', kind: 'tool_error', tool: data.tool, error: data.error })
+            break
           case 'todos':
+            break
           case 'permission_request':
+            setPendingPermission({ tool_call_id: data.tool_call_id, command: data.command || 'komut', reason: data.reason || '' })
             break
           default:
             break
@@ -1523,6 +1542,9 @@ export default function App() {
     wsRef.current.send(JSON.stringify({ type: 'chat', message: (attachedImage || hasFiles) ? { text: finalText, image: imageUrl, files: attachedFiles } : finalText, effort }))
     if (typeof overrideText !== 'string') setInput('')
     setAttachedFiles([])
+    if (attachedPreview) URL.revokeObjectURL(attachedPreview)
+    setAttachedImage(null)
+    setAttachedPreview(null)
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
@@ -1540,6 +1562,7 @@ export default function App() {
     setActiveConvId(id)
     setDrawerOpen(false)
     setAutoScroll(true)
+    setLastError(null)
   }, [])
 
   const deleteConv = (e, id) => {
@@ -1574,6 +1597,19 @@ export default function App() {
   const retryConnection = () => {
     setLastError(null)
     connectWS()
+  }
+
+  // Respond to a pending permission request (allow / deny). Sends
+  // { type: "permission_response", tool_call_id, allowed } so the backend
+  // can unblock the paused agent (120s timeout on server side).
+  const respondPermission = async (allowed) => {
+    if (!pendingPermission) return
+    const { tool_call_id } = pendingPermission
+    setPendingPermission(null)
+    try {
+      wsRef.current?.send(JSON.stringify({ type: 'permission_response', tool_call_id, allowed }))
+      setToast({ message: allowed ? 'İzin verildi, komut çalışıyor.' : 'İzin reddedildi.', type: allowed ? 'success' : 'info' })
+    } catch { setToast({ message: 'İzin yanıtı gönderilemedi.', type: 'error' }) }
   }
 
   // ─── MODEL LISTESI (sadece kullanicagimiz saglayicilar: groq, gemini, nvidia) ──
@@ -1646,7 +1682,7 @@ export default function App() {
   return (
     <div className="app-shell sd-shell">
       {/* Drawer (mobile overlay) */}
-      <div className={`sd-drawer ${drawerOpen ? 'open' : ''}`}>
+      <div className={`sd-drawer ${drawerOpen ? 'open' : ''}`} role="navigation" aria-label="Gezinti menüsü">
         <div className="sd-drawer-header">
           <div className="sd-brand-row">
             <div className="sd-brand-mark">A</div>
@@ -1730,6 +1766,12 @@ export default function App() {
           <span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>
           {connected ? 'Bağlı' : lastError ? 'Bağlantı hatası' : 'Bağlanıyor…'}
         </div>
+        {features.length > 0 && (
+          <button className="sd-btn sd-btn-ghost" onClick={() => setShowFeatures(true)} style={{ minHeight: 44 }} aria-label="ALES ozellikleri">
+            <Icon name="star" size={18} color="var(--accent)" />
+            <span className="sd-features-label">{features.length} benzersiz ALES ozelligi</span>
+          </button>
+        )}
         <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Yeni sohbet">
           <Icon name="send" size={20} />
         </button>
@@ -1744,6 +1786,23 @@ export default function App() {
           <div className="sd-banner-actions">
             <button className="sd-btn sd-btn-ghost" onClick={() => setLastError(null)}>Kapat</button>
             <button className="sd-btn sd-btn-primary" onClick={retryConnection}>Yeniden deney</button>
+          </div>
+        </div>
+      )}
+
+      {/* Permission request bar (backend waits up to 120s for allow/deny) */}
+      {pendingPermission && (
+        <div className="sd-banner" role="alert" style={{ background: 'var(--accent-glass)', border: '1px solid var(--accent)', color: 'var(--text)' }}>
+          <div className="sd-banner-lead">
+            <div className="sd-banner-icon"><Icon name="alert-circle" size={18} color="var(--accent)" /></div>
+            <div className="sd-banner-message" style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+              İzin isteniyor: <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--text-soft)' }}>{pendingPermission.command}</span>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-soft)', marginTop: 2 }}>{pendingPermission.reason}</div>
+            </div>
+          </div>
+          <div className="sd-banner-actions">
+            <button className="sd-btn sd-btn-ghost" onClick={() => respondPermission(false)}>Reddet</button>
+            <button className="sd-btn sd-btn-primary" onClick={() => respondPermission(true)}>Bir kez izin ver</button>
           </div>
         </div>
       )}
@@ -1763,6 +1822,16 @@ export default function App() {
                     {m.image && <img src={m.image} className="sd-msg-image" alt="Yuklenen gorsel" />}
                     {m.image ? m.content.replace(/\[Ekli gorsel: [^\]]+\]/g, '').trim() : m.content}
                   </div>)
+                : m.kind === 'thought'
+                ? (<div className="sd-thought"><Icon name="info" size={14} color="var(--text-soft)" /> {m.content}</div>)
+                : m.kind === 'tool_call'
+                ? (<div className="sd-tool-card"><div className="sd-tool-head"><Icon name="terminal" size={14} color="var(--accent)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip">Çağrı</span></div>{m.args != null ? (<div className="sd-tool-args"><pre>{typeof m.args === 'string' ? m.args : JSON.stringify(m.args, null, 2)}</pre></div>) : null}</div>)
+                : m.kind === 'tool_result'
+                ? (<div className="sd-tool-card"><div className="sd-tool-head"><Icon name="file" size={14} color="var(--text-soft)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip sd-tool-chip-ok">Sonuç</span></div><div className="sd-tool-result"><pre>{m.result}</pre></div></div>)
+                : m.kind === 'tool_denied'
+                ? (<div className="sd-tool-card sd-tool-card-denied"><div className="sd-tool-head"><Icon name="alert-circle" size={14} color="var(--red)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip sd-tool-chip-denied">Reddedildi</span></div><div className="sd-tool-result"><pre>{m.reason || 'İşlem reddedildi.'}</pre></div></div>)
+                : m.kind === 'tool_error'
+                ? (<div className="sd-tool-card sd-tool-card-denied"><div className="sd-tool-head"><Icon name="alert-circle" size={14} color="var(--red)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip sd-tool-chip-denied">Hata</span></div><div className="sd-tool-result"><pre>{m.error || 'Araç hatası.'}</pre></div></div>)
                 : (<div className="sd-msg-bubble-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />)
               }
             </div>
@@ -1804,8 +1873,10 @@ export default function App() {
               </div>
               <div className="sd-control-group">
                 <span className="sd-control-label">Model</span>
-                <select className="sd-control-select" value={selectedModel ? selectedModel.name : ''} onChange={e => {
-                  const m = models.find(x => x.name === e.target.value)
+                <select className="sd-control-select" value={selectedModel ? selectedModel.name : ''} onChange={async (e) => {
+                  const val = e.target.value
+                  if (!val) { setSelectedModel(null); try { await authFetch(`${API_URL}/api/models/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: '', model: '' }) }); setToast({ message: 'Model sıfırlandı (otomatik zincir).', type: 'success' }) } catch {}; return }
+                  const m = models.find(x => x.name === val)
                   if (m) selectModel(m)
                 }} disabled={!connected || models.length === 0}>
                   <option value="">Model seçin</option>
@@ -1816,7 +1887,7 @@ export default function App() {
                   ))}
                 </select>
               </div>
-              <span className="sd-control-status"><span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
+              <span className="sd-control-status">{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
             </div>
             {attachedImage && (
               <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
