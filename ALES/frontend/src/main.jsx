@@ -6,6 +6,15 @@ import App from './App.jsx'
 // enjekte ettigi @keyframes/global kurallar sirayla degerlendirilir.
 import './index.css'
 
+const mq = window.matchMedia('(prefers-color-scheme: dark)')
+const applyTheme = () => {
+  const t = localStorage.getItem('ales_theme') || (mq.matches ? 'dark' : 'light')
+  document.documentElement.classList.remove('theme-dark', 'theme-light')
+  document.documentElement.classList.add(`theme-${t}`)
+}
+applyTheme()
+mq.addEventListener('change', applyTheme)
+
 // Hata Sinirlari (Error Boundary)
 // Eskiden tek bir undefined-degisken hatasi tum uygulamayi
 // kalici siyah ekrana cikariyordu. Artik hata yakalanir,

@@ -174,7 +174,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
-  const [theme, setTheme] = useState(localStorage.getItem('ales_theme') || 'dark')
+  const [theme, setTheme] = useState(localStorage.getItem('ales_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [providers, setProviders] = useState([
     { id: 'groq', name: 'Groq', key: 'groq_key', placeholder: 'gsk_...' },
     { id: 'gemini', name: 'Gemini', key: 'gemini_key', placeholder: 'AIza...' },
