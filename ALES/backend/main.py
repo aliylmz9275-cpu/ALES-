@@ -378,6 +378,8 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
                 # Stream content tokens. Some providers (e.g. NVIDIA Nemotron)
                 # don't declare `content` on the delta — use getattr so a
                 # missing field doesn't raise AttributeError and kill the stream.
+                # Never forward model reasoning (reasoning_content / think tags)
+                # to the UI; only the final answer is shown.
                 content = getattr(delta, 'content', None)
                 if content:
                     content_buffer += content
@@ -387,11 +389,8 @@ async def process_streaming_response(stream, ws: WebSocket, turn: int, provider:
                         for th in thoughts:
                             if ws:
                                 await ws.send_json({"type": "thought", "content": th})
-                # Some providers (e.g. NVIDIA Nemotron) return reasoning in a
-                # separate field instead of content. Fall back to it so the
-                # user sees a response rather than nothing.
-                elif getattr(delta, 'reasoning_content', None):
-                    content_buffer += delta.reasoning_content
+                # reasoning_content (and any separate `reasoning` field) is
+                # deliberately ignored here: it must never reach the UI.
 
                 # Stream tool calls
                 if delta.tool_calls:
@@ -717,6 +716,13 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
         try:
             # Streaming LLM response via router's provider client
             try:
+                # NVIDIA Nemotron models support disabling native thinking via
+                # chat_template_kwargs. Never send this to Groq or Gemini.
+                extra_kwargs = {}
+                if provider == "nvidia":
+                    extra_kwargs["extra_body"] = {
+                        "chat_template_kwargs": {"enable_thinking": False}
+                    }
                 stream = await client.chat_completions_create(
                     model=model,
                     messages=messages,
@@ -725,6 +731,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                     max_tokens=4096,
                     temperature=temperature,
                     stream=True,
+                    **extra_kwargs,
                 )
             except Exception as e:
                 # InvalidTag / malformed response from provider on unstable
