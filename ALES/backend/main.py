@@ -573,6 +573,19 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(conversation_history)
 
+    def _sanitize_tool_output(raw_out: str | None) -> str:
+        """Sanitize tool output fed back to the model as an observation.
+
+        Raw <error> / [ERROR] tool output must never reach the model as an
+        observation, otherwise the model can echo it back as the final reply.
+        """
+        if not raw_out:
+            return "Observation:\n(no output)"
+        s = str(raw_out).strip()
+        if s.startswith("[ERROR]") or s.startswith("<error>") or "<error>" in s:
+            return "Observation: Tool returned an error."
+        return f"Observation:\n{raw_out}"
+
     # Terminal errors are surfaced both as an error event (toast) and as an
     # assistant message in the transcript so the reason persists in chat.
     def _terminal_error(reason: str):
@@ -653,7 +666,6 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
     while turn < MAX_AGENT_TURNS:
         turn += 1
-        loop_guard.start_turn()
 
         # Loop guard: check for stalls and repeated tools
         should_continue, reason = loop_guard.should_continue()
@@ -775,7 +787,10 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 turn -= 1
                 continue
 
-            # Mark provider as successful
+            # Mark provider as successful — only count successful turns toward stall guard
+            # (provider failures must not consume loop-guard turns, otherwise a transient
+            # provider error looks like a stall and blocks legitimate no-tool-call answers).
+            loop_guard.start_turn()
             router.record_success(provider)
             consecutive_failures = 0
 
@@ -801,7 +816,11 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             if not msg.tool_calls:
                 if used_tools:
                     yield {"type": "status", "content": "✅ Görev tamamlandı."}
-                yield {"type": "response", "content": clean_text or "(Tamamlandı)"}
+                # Never send raw tool <error> output as the reply.
+                final_content = clean_text or "(Tamamlandı)"
+                if final_content.strip().startswith("[ERROR]") or "<error>" in final_content:
+                    final_content = "Üzgünüm, bir araç hatası oluştu. Lütfen tekrar deneyin."
+                yield {"type": "response", "content": final_content}
                 return
 
             # Append assistant message with tool calls
@@ -904,7 +923,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                                 )
                                 # HOOK: post_tool
                                 raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                                observation = f"Observation:\n{raw_out}"
+                                observation = _sanitize_tool_output(raw_out)
                                 yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                                 tool_executed = True
                         else:
@@ -915,7 +934,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             )
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                            observation = f"Observation:\n{raw_out}"
+                            observation = _sanitize_tool_output(raw_out)
                             yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
@@ -933,7 +952,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             )
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                            observation = f"Observation:\n{raw_out}"
+                            observation = _sanitize_tool_output(raw_out)
                             yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
@@ -951,7 +970,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                             )
                             # HOOK: post_tool
                             raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                            observation = f"Observation:\n{raw_out}"
+                            observation = _sanitize_tool_output(raw_out)
                             yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                             tool_executed = True
 
@@ -963,7 +982,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         )
                         # HOOK: post_tool
                         raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                        observation = f"Observation:\n{raw_out}"
+                        observation = _sanitize_tool_output(raw_out)
                         yield {"type": "tool_result", "tool": fn_name, "result": raw_out}
                         tool_executed = True
                         # Broadcast updated todos to frontend
@@ -980,7 +999,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                         )
                         # HOOK: post_tool
                         raw_out = await hooks.run_post_tool(hook_ctx, raw_out)
-                        observation = f"Observation:\n{raw_out}"
+                        observation = _sanitize_tool_output(raw_out)
                         yield {"type": "tool_result", "tool": fn_name, "result": raw_out[:6000]}
                         tool_executed = True
 

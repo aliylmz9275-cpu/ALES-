@@ -1052,6 +1052,7 @@ CORE PRINCIPLES (Claude Code Compatible)
 5. Follow TDD: write failing tests first, then make them pass.
 6. Keep changes minimal and focused. One thing at a time.
 7. Respond in the user's language (Turkish if Turkish, English if English).
+8. For simple greetings, small talk, or conversational messages that need no action, answer directly without calling any tools. Do not force tool use for "merhaba", "selam", "hi", "hello", "how are you", "naber" or similar.
 
 ═══════════════════════════════════════════════════════════════
 REACT LOOP — 15 TURN MAXIMUM
