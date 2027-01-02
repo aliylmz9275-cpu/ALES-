@@ -1274,9 +1274,9 @@ export default function App() {
     return () => { ignored = true }
   }, [authUser])
 
-  // Scroll management: auto-scroll only when user is at bottom AND not manually scrolling
+  // Scroll management: auto-scroll only when user is at bottom and not manually scrolling up
   const scrollToBottom = useCallback(() => {
-    if (!autoScroll) return
+    if (!autoScroll || isUserScrollingRef.current) return
     const el = messagesRef.current
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -1296,16 +1296,10 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (messages.length > 0 && autoScroll) {
+    if (messages.length > 0 && autoScroll && !isUserScrollingRef.current) {
       scrollToBottom()
     }
-  }, [messages.length, thinking, autoScroll, scrollToBottom])
-
-  useEffect(() => {
-    if (messages.length > 0 && autoScroll) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-    }
-  }, [messages.length, autoScroll])
+  }, [messages.length, autoScroll, scrollToBottom])
 
   const appendMessage = useCallback((msg) => {
     setConversations(prev => prev.map(c => {
@@ -1552,6 +1546,7 @@ export default function App() {
     setThinking(true)
     setLastError(null)
     setAutoScroll(true)
+    isUserScrollingRef.current = false
 
     // Overall safety timeout: if the backend never replies (hang, stall,
     // slow stream), stop showing dots and show an error instead.
