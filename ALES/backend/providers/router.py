@@ -260,6 +260,16 @@ class ProviderClient:
                     if self._on_dead:
                         self._on_dead(self.provider, self.model)
                     break
+                # 422 content safety screening: provider rejects the input,
+                # retrying won't help. Open the circuit so the router fails
+                # over to the next provider instead of wasting retries.
+                if "422" in err_msg and ("content safety" in err_msg.lower()
+                        or "safety screening" in err_msg.lower()):
+                    self.circuit_breaker._state = CircuitState.OPEN
+                    self.circuit_breaker._last_failure_time = time.time()
+                    if self._on_dead:
+                        self._on_dead(self.provider, self.model)
+                    break
 
                 if attempt < self.config.max_retries - 1:
                     delay = min(
