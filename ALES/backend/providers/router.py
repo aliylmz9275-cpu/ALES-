@@ -216,6 +216,9 @@ class ProviderClient:
         # Acquire rate limit permission
         await self.rate_limiter.acquire(estimated_tokens)
 
+        # Pop model once so retries keep the same model selection
+        effective_model = kwargs.pop("model", self.model)
+
         # Execute request with retries
         last_error = None
         for attempt in range(self.config.max_retries):
@@ -223,7 +226,6 @@ class ProviderClient:
                 self._request_count += 1
                 self._last_used = time.time()
 
-                effective_model = kwargs.pop("model", self.model)
                 response = await self.client.chat.completions.create(
                     model=effective_model,
                     **kwargs,

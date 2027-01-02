@@ -748,6 +748,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             except Exception as e:
                 # InvalidTag / malformed response from provider on unstable
                 # connection — treat as provider failure and failover.
+                logger.error("Provider %s:%s error: %s", provider, model, e, exc_info=True)
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
@@ -764,6 +765,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
             except Exception as e:
                 # InvalidTag / malformed response from provider on unstable
                 # connection — treat as provider failure and failover.
+                logger.error("Provider %s:%s error: %s", provider, model, e, exc_info=True)
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
@@ -775,6 +777,7 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
                 continue
             if msg is None:
                 # Provider failed — mark unhealthy so failover skips it.
+                logger.error("Provider %s:%s returned None (no message)", provider, model)
                 router.record_failure(provider)
                 consecutive_failures += 1
                 if consecutive_failures >= 3:
