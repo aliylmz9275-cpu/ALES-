@@ -12,13 +12,6 @@ const ACCESS_CODE_KEY = 'ales_access_code'
 const CONV_STORAGE_KEY = 'ales_conversations_v2'
 const DEFAULT_CONV_TITLE = 'Yeni sohbet'
 
-const getGreeting = () => {
-  const h = new Date().getHours()
-  if (h < 12) return 'Günaydın'
-  if (h < 18) return 'Tünaydın'
-  return 'İyi akşamlar'
-}
-
 async function authFetch(url, opts = {}) {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ales_token') : null
   const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
@@ -50,7 +43,6 @@ function renderMarkdown(text) {
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>')
-  // '_..._' emphasis would snake_case (e.g. max_tokens) — *...* already covers italic.
   html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   html = html.replace(/^### (.*$)/gm, '<h3>$1</h3>')
   html = html.replace(/^## (.*$)/gm, '<h2>$1</h2>')
@@ -93,8 +85,7 @@ function LoginScreen({ onAuthenticated }) {
     setLoading(true); setError('')
     try {
       const res = await authFetch(`${API_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ access_code: code })
       })
       const data = await res.json()
@@ -119,8 +110,7 @@ function LoginScreen({ onAuthenticated }) {
     setLoading(true); setError('')
     try {
       const res = await authFetch(`${API_URL}/api/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ access_code: code, name: n, keys: {} })
       })
       const data = await res.json()
@@ -414,7 +404,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
         {/* Kişilik / sistem isteği (tek dosya: system_prompts.json) */}
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Kişilik ve sistem isteği</div>
-          <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-muted)' }}>
+          <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-soft)' }}>
             ALES’in her sohbetteki başlangıç sessi ve kıvrımı. Boş bırakılırsa varsayılan kullanılır.
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
@@ -431,7 +421,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
             style={{ marginTop: 8, minHeight: 90, fontSize: 13 }}
             disabled={personaSaving}
           />
-          <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+          <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-soft)' }}>
             {personaChars} karakter
           </div>
           <button className="sd-btn sd-btn-primary" onClick={handlePersonaSave} disabled={personaSaving}
@@ -460,7 +450,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
             </div>
           ))}
           {testResults.length === 0 && !testing && (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 8 }}>
               Hiçbir API anahtarı tanımlanmamış. Ayarlar'dan en az birini ekleyin.
             </div>
           )}
@@ -475,7 +465,7 @@ function SettingsModal({ accessCode, onClose, selectedModel, models, onRefreshMo
             </button>
           </div>
           {models.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 6 }}>
               Model listesi boş. Bağlantı testi yapın veya "Yenile"ye basın.
             </div>
           ) : (
@@ -651,7 +641,7 @@ function MemoryModal({ onClose }) {
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Hatırlatmalar</div>
           {items.length === 0 ? (
-            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-soft)' }}>
               Henüz hatırlatma yok. Aşağıdan "Bunu unutma" ekleyebilirsin.
             </div>
           ) : (
@@ -785,7 +775,7 @@ function ProjectsModal({ onClose }) {
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Kayitli projeler</div>
           {projects.length === 0 ? (
-            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-soft)' }}>
               Henüz proje yok. Aşağıdan ekleyebilirsin.
             </div>
           ) : (
@@ -809,7 +799,7 @@ function ProjectsModal({ onClose }) {
             <input className="sd-input" placeholder="Klasor yolu (bos birakilabilir)" value={cwd} onChange={e => setCwd(e.target.value)} />
             <button className="sd-btn sd-btn-primary" disabled={saving || !name.trim()} style={{ minHeight: 44 }}>{saving ? 'Ekleniyor…' : 'Proje ekle'}</button>
           </form>
-          <div className="sd-settings-item-value" style={{ color: 'var(--text-dim)' }}>
+          <div className="sd-settings-item-value" style={{ color: 'var(--text-soft)' }}>
             Secilen projenin klasoru sohbetin calisma dizini olur (CLAUDE.md ve hafiza o klasora baglidir).
           </div>
         </div>
@@ -883,14 +873,14 @@ function TodosModal({ onClose }) {
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Yapilacaklar</div>
           {todos.length === 0 ? (
-            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-soft)' }}>
               Henüz görev yok. Aşağıdan ekleyebilirsin.
             </div>
           ) : (
             todos.map(t => (
               <div key={t.id} className="sd-settings-item" style={{ gap: 8, alignItems: 'center' }}>
                 <input type="checkbox" checked={t.status === 'done'} style={{ accentColor: 'var(--accent)' }} onChange={() => toggleTodo(t.id)} />
-                <span style={{ textDecoration: t.status === 'done' ? 'line-through' : 'none', color: t.status === 'done' ? 'var(--text-dim)' : 'var(--text)' }}>{t.text}</span>
+                <span style={{ textDecoration: t.status === 'done' ? 'line-through' : 'none', color: t.status === 'done' ? 'var(--text-soft)' : 'var(--text)' }}>{t.text}</span>
                 <div className="sd-settings-spacer" />
                 <span className="sd-settings-item-value">{t.status === 'done' ? 'Tamamlandi' : t.status === 'in_progress' ? 'Devam ediyor' : 'Bekliyor'}</span>
                 <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteTodo(t.id)}>Sil</button>
@@ -971,7 +961,7 @@ function SchedulesModal({ onClose }) {
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Zamanli gorevler (gunluk HH:MM)</div>
           {schedules.length === 0 ? (
-            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-soft)' }}>
               Zamanli gorev yok. Aşağıdan ekleyebilirsin.
             </div>
           ) : (
@@ -980,7 +970,7 @@ function SchedulesModal({ onClose }) {
                 <span style={{ fontWeight: 600, minWidth: 50 }}>{s.time}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>{s.message}</span>
                 <div className="sd-settings-spacer" />
-                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>{s.created_at || ''}</span>
+                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-soft)' }}>{s.created_at || ''}</span>
                 <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteSchedule(s.id)}>Sil</button>
               </div>
             ))
@@ -1040,7 +1030,7 @@ function NotificationsModal({ onClose }) {
         <div className="sd-settings-section">
           <div className="sd-settings-section-title">Bildirimler (eskiden yeniye)</div>
           {notifications.length === 0 ? (
-            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-dim)' }}>
+            <div className="sd-settings-item" style={{ cursor: 'default', background: 'transparent', border: 'none', color: 'var(--text-soft)' }}>
               Bildirim yok.
             </div>
           ) : (
@@ -1049,7 +1039,7 @@ function NotificationsModal({ onClose }) {
                 <span style={{ fontWeight: 600 }}>{n.title || 'Hatirlatma'}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>{n.message || ''}</span>
                 <div className="sd-settings-spacer" />
-                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>{n.time || ''}</span>
+                <span className="sd-settings-item-value" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-soft)' }}>{n.time || ''}</span>
                 <button className="sd-btn sd-btn-danger" style={{ minHeight: 36, padding: '0 10px', fontSize: 'var(--text-xs)' }} onClick={() => deleteNotification(n.id)}>Sil</button>
               </div>
             ))
@@ -1099,7 +1089,7 @@ function TourModal({ onClose }) {
         </div>
         <div className="sd-tour-body">
           {step === null && (
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-dim)' }}>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-soft)' }}>
               Site turuna başlamak için aşağıdaki "Başla" düğmesine basın.
             </div>
           )}
@@ -1162,7 +1152,7 @@ function FeatureExplorer({ onClose, features }) {
               </div>
             ))
           ) : (
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 10 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 10 }}>
               Özellik listesi yüklenemedi. Yeniden deneyin.
             </div>
           )}
@@ -1690,63 +1680,46 @@ export default function App() {
 
   return (
     <div className="app-shell sd-shell">
-      {/* Drawer (mobile overlay) */}
+      {/* Drawer (mobile overlay / desktop static) */}
       <div className={`sd-drawer ${drawerOpen ? 'open' : ''}`} role="navigation" aria-label="Gezinti menüsü">
         <div className="sd-drawer-header">
-          <div className="sd-brand-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div className="sd-brand-mark">A</div>
-            <div className="sd-brand-name">ALES</div>
+            <div className="sd-drawer-title">ALES</div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
-            <button className="sd-btn sd-btn-ghost" onClick={() => { setDrawerOpen(false); setShowSettings(true) }} style={{ flex: 1, minHeight: 44 }}>
-              <Icon name="settings" size={18} /> Ayarlar
-            </button>
-            <button className="sd-btn sd-btn-primary" onClick={createNewChat} style={{ minHeight: 44 }}>
-              <Icon name="send" size={18} /> Yeni sohbet
-            </button>
+          <button className="sd-drawer-close" onClick={() => setDrawerOpen(false)} aria-label="Kapat">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        <div className="sd-drawer-search">
+          <Icon name="search" size={16} style={{ color: 'var(--text-soft)' }} />
+          <input className="sd-search-pill" type="text" placeholder="Yeni sohbet" readOnly onClick={createNewChat} />
+        </div>
+        <div className="sd-drawer-section">
+          <div className="sd-drawer-section-title">Geçmiş</div>
+          <div className="sd-drawer-list">
+            {conversations.map(c => (
+              <div key={c.id} className={`sd-drawer-row ${c.id === activeConvId ? 'active' : ''}`}
+                onClick={() => { loadConversation(c.id) }}>
+                <Icon name="history" size={16} className="sd-drawer-icon" />
+                <span className="sd-drawer-item-title">{c.title}</span>
+                <button className="sd-drawer-item-del" onClick={e => deleteConv(e, c.id)} title="Sil" aria-label="Sohbeti sil">
+                  <Icon name="delete" size={12} />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
-        <div className="sd-drawer-divider" />
-        <div className="sd-drawer-section-title">Geçmiş</div>
-        <div className="sd-drawer-list">
-          {conversations.map(c => (
-            <div key={c.id} className={`sd-drawer-item ${c.id === activeConvId ? 'active' : ''}`}
-              onClick={() => { loadConversation(c.id) }}>
-              <span className="sd-drawer-item-title">{c.title}</span>
-              <button className="sd-drawer-item-del" onClick={e => deleteConv(e, c.id)} title="Sil" aria-label="Sohbeti sil">
-                <Icon name="delete" size={14} />
-              </button>
-            </div>
-          ))}
-          <div className="sd-drawer-divider" />
-          <div className="sd-drawer-section-title">Hafıza</div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setMemoryOpen(true) }}>
-            <Icon name="list" size={18} /> Hafıza
+        <div className="sd-drawer-spacer" />
+        <div className="sd-drawer-footer">
+          <div className="sd-drawer-row" onClick={() => { setDrawerOpen(false); setShowSettings(true) }}>
+            <Icon name="settings" size={18} className="sd-drawer-icon" />
+            <span className="sd-drawer-item-title">Ayarlar</span>
           </div>
-          <div className="sd-drawer-divider" />
-          <div className="sd-drawer-section-title">Projeler</div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowProjects(true) }}>
-            <Icon name="file" size={18} /> Projeler
-          </div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowTodos(true) }}>
-            <Icon name="check" size={18} /> Görevler
-          </div>
-          <div className="sd-drawer-divider" />
-          <div className="sd-drawer-section-title">Zamanlama</div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowSchedules(true) }}>
-            <Icon name="list" size={18} /> Zamanli gorevler
-          </div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowNotifications(true) }}>
-            <Icon name="star" size={18} /> Bildirimler
-          </div>
-          <div className="sd-drawer-divider" />
-          <div className="sd-drawer-section-title">ALES</div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setShowFeatures(true) }}>
-            <Icon name="star" size={18} /> Ozellikler
-          </div>
-          <div className="sd-drawer-item" onClick={() => { setDrawerOpen(false); setTourOpen(true); setTourStep(null) }}>
-            <Icon name="compass" size={18} /> Gezinti
-          </div>
+          <button className="sd-drawer-row" onClick={logout}>
+            <Icon name="signout" size={18} className="sd-drawer-icon" />
+            <span className="sd-drawer-item-title">Çıkış</span>
+          </button>
         </div>
       </div>
 
@@ -1775,12 +1748,6 @@ export default function App() {
           <span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>
           {connected ? 'Bağlı' : lastError ? 'Bağlantı hatası' : 'Bağlanıyor…'}
         </div>
-        {features.length > 0 && (
-          <button className="sd-btn sd-btn-ghost" onClick={() => setShowFeatures(true)} style={{ minHeight: 44 }} aria-label="ALES ozellikleri">
-            <Icon name="star" size={18} color="var(--accent)" />
-            <span className="sd-features-label">{features.length} benzersiz ALES ozelligi</span>
-          </button>
-        )}
         <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Yeni sohbet">
           <Icon name="send" size={20} />
         </button>
@@ -1804,7 +1771,7 @@ export default function App() {
         <div className="sd-banner" role="alert" style={{ background: 'var(--accent-glass)', border: '1px solid var(--accent)', color: 'var(--text)' }}>
           <div className="sd-banner-lead">
             <div className="sd-banner-icon"><Icon name="alert-circle" size={18} color="var(--accent)" /></div>
-            <div className="sd-banner-message" style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+            <div className="sd-banner-message" style={{ fontWeight: 600, fontSize: 'var(--text-xs)' }}>
               İzin isteniyor: <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--text-soft)' }}>{pendingPermission.command}</span>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-soft)', marginTop: 2 }}>{pendingPermission.reason}</div>
             </div>
@@ -1819,9 +1786,8 @@ export default function App() {
       <div className="sd-chat-wrap">
         <div className="sd-messages" ref={messagesRef} onScroll={handleScroll}>
           {messages.length === 0 && !thinking && !lastError && (
-            <div className="sd-empty">
-              <div className="sd-empty-mark chat"><Icon name="chat" size={30} /></div>
-              <div className="sd-empty-greeting">{getGreeting()}</div>
+            <div className="sd-home">
+              <div className="sd-home-greeting">Selam {authUser?.name || 'misafir'}.</div>
             </div>
           )}
           {messages.map((m, i) => (
@@ -1841,7 +1807,7 @@ export default function App() {
                 ? (<div className="sd-tool-card sd-tool-card-denied"><div className="sd-tool-head"><Icon name="alert-circle" size={14} color="var(--red)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip sd-tool-chip-denied">Reddedildi</span></div><div className="sd-tool-result"><pre>{m.reason || 'İşlem reddedildi.'}</pre></div></div>)
                 : m.kind === 'tool_error'
                 ? (<div className="sd-tool-card sd-tool-card-denied"><div className="sd-tool-head"><Icon name="alert-circle" size={14} color="var(--red)" /><span className="sd-tool-name">{m.tool}</span><span className="sd-tool-chip sd-tool-chip-denied">Hata</span></div><div className="sd-tool-result"><pre>{m.error || 'Araç hatası.'}</pre></div></div>)
-                : (<div className="sd-msg-bubble-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />)
+                : (<div className="sd-msg-text-assistant" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />)
               }
             </div>
           ))}
@@ -1865,85 +1831,55 @@ export default function App() {
         )}
 
         <div className="sd-composer-wrap">
-          <div className="sd-composer-box">
-            {/* Güç / Effort + Model seçici satiri — ozellestirilmis tasarim */}
-            <div className="sd-composer-controls">
-              <div className="sd-control-group">
-                <span className="sd-control-label">Güç</span>
-                <select className="sd-control-select" value={effort} onChange={e => setEffort(e.target.value)} disabled={!connected}>
-                  <option value="dusuk">Düşük — hızlı, kararlı</option>
-                  <option value="orta">Orta — dengeleyici</option>
-                  <option value="yuksek">Yüksek — kaliteli</option>
-                  <option value="max">Max — en güçlü model</option>
-                  <option value="xhigh">XHigh — çok yüksek</option>
-                  <option value="ultra">Ultra — maksimum</option>
-                  <option value="code">Kod — kod odaklı</option>
-                </select>
-              </div>
-              <div className="sd-control-group">
-                <span className="sd-control-label">Model</span>
-                <select className="sd-control-select" value={selectedModel ? selectedModel.name : ''} onChange={async (e) => {
-                  const val = e.target.value
-                  if (!val) { setSelectedModel(null); try { await authFetch(`${API_URL}/api/models/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: '', model: '' }) }); setToast({ message: 'Model sıfırlandı (otomatik zincir).', type: 'success' }) } catch {}; return }
-                  const m = models.find(x => x.name === val)
-                  if (m) selectModel(m)
-                }} disabled={!connected || models.length === 0}>
-                  <option value="">Model seçin</option>
-                  {models.map(m => (
-                    <option key={m.name} value={m.name}>
-                      {m.name} ([{modelTierLabel(m)}])
-                    </option>
+          <div className="sd-composer-pill">
+            <div className="sd-composer-box">
+              {attachedImage && (
+                <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                  <img src={attachedPreview} alt="" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
+                  <button className="sd-btn sd-btn-ghost" onClick={removeAttachment} style={{ minHeight: 28, padding: '0 6px' }}>
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+              )}
+              {attachedFiles.length > 0 && (
+                <div className="sd-files-area" style={{ width: '100%', marginBottom: 6 }}>
+                  {attachedFiles.map(f => (
+                    <div key={f.name} className="sd-file-chip">
+                      <span className="sd-file-chip-name">{f.name}</span>
+                      <span className="sd-file-chip-size">· {fmtSize(f.size)}</span>
+                      <button className="sd-chip-remove" onClick={() => removeFile(f.name)} title="Çıkar" aria-label="Çıkar">
+                        <Icon name="close" size={12} />
+                      </button>
+                    </div>
                   ))}
-                </select>
-              </div>
-              <span className="sd-control-status">{connected ? '● Bağlı' : '○ Bağlanıyor…'}</span>
+                </div>
+              )}
+              <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+                <Icon name="file" size={18} />
+                <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
+              </label>
+              <textarea
+                className="sd-composer-input"
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
+                placeholder={connected ? "ALES'e sor" : 'Bağlanıyor…'}
+                disabled={!connected}
+                rows={1}
+                style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
+              />
+              <label htmlFor="ales-file-input" className="sd-btn sd-btn-ghost" title="Dosya ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+                <Icon name="file" size={18} />
+                <input id="ales-file-input" type="file" style={{ display: 'none' }} onChange={attachFile} />
+              </label>
+              <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+                <Icon name="mic" size={18} />
+              </button>
+              <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
+                disabled={!connected || (!input.trim() && !attachedImage && attachedFiles.length === 0)} style={{ minHeight: 40, minWidth: 40, padding: 0 }} aria-label="Gönder">
+                <Icon name="send" size={16} />
+              </button>
             </div>
-            {attachedImage && (
-              <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-                <img src={attachedPreview} alt="" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
-                <button className="sd-btn sd-btn-ghost" onClick={removeAttachment} style={{ minHeight: 28, padding: '0 6px' }}>
-                  <Icon name="close" size={14} />
-                </button>
-              </div>
-            )}
-            {attachedFiles.length > 0 && (
-              <div className="sd-files-area" style={{ width: '100%', marginTop: 6 }}>
-                {attachedFiles.map(f => (
-                  <div key={f.name} className="sd-file-chip">
-                    <span className="sd-file-chip-name">{f.name}</span>
-                    <span className="sd-file-chip-size">· {fmtSize(f.size)}</span>
-                    <button className="sd-chip-remove" onClick={() => removeFile(f.name)} title="Çıkar" aria-label="Çıkar">
-                      <Icon name="close" size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
-              <Icon name="file" size={18} />
-              <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
-            </label>
-            <label htmlFor="ales-file-input" className="sd-btn sd-btn-ghost" title="Dosya ekle" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
-              <Icon name="file" size={18} />
-              <input id="ales-file-input" type="file" style={{ display: 'none' }} onChange={attachFile} />
-            </label>
-            <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 44, minWidth: 44, padding: 0, marginLeft: 4 }}>
-              <Icon name="mic" size={18} />
-            </button>
-            <textarea
-              className="sd-composer-input"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-              placeholder={connected ? "ALES'e sor" : 'Bağlanıyor…'}
-              disabled={!connected}
-              rows={1}
-              style={{ resize: 'none', minHeight: 44, maxHeight: 120, overflowY: 'auto' }}
-            />
-            <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-              disabled={!connected || (!input.trim() && !attachedImage && attachedFiles.length === 0)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Gönder">
-              <Icon name="send" size={16} />
-            </button>
           </div>
         </div>
       </div>

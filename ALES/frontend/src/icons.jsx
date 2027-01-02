@@ -2,20 +2,21 @@
 // emoji icermeyen, dar boşlukta okunabilir ikonlardir.
 // Her ikon: size (varsayilan 20), className, color (varsayilan currentColor).
 
-export const Icon = ({ name, size = 20, className = '', color, style }) => {
+// Lucide outline icons: 22px, stroke 1.75
+export const Icon = ({ name, size = 22, className = '', color, style }) => {
   const Comp = ICONS[name]
   if (!Comp) return null
   return <Comp size={size} className={className} color={color} style={style} />
 }
 
-const Svg = ({ children, size = 20, className = '', color, ...rest }) => (
+const Svg = ({ children, size = 22, className = '', color, ...rest }) => (
   <svg
     width={size}
     height={size}
     viewBox="0 0 24 24"
     fill="none"
     stroke={color || 'currentColor'}
-    strokeWidth="2"
+    strokeWidth="1.75"
     strokeLinecap="round"
     strokeLinejoin="round"
     className={className}
@@ -27,7 +28,7 @@ const Svg = ({ children, size = 20, className = '', color, ...rest }) => (
 )
 
 const mk = (name, inner) => {
-  ICONS[name] = ({ size = 20, className = '', color }) => (
+  ICONS[name] = ({ size = 22, className = '', color }) => (
     <Svg size={size} className={className} color={color}>{inner}</Svg>
   )
 }
@@ -68,6 +69,8 @@ mk('file', <> <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9
 mk('star', <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 14 17.24 12 23 9.82 21.02 7 14.14 2 9.27 8.91 8.26" />)
 // mikrofon
 mk('mic', <> <path d="M12 2a7 7 0 0 0-7 7v5a7 7 0 0 0 14 0v-5a7 7 0 0 0-7-7z" /><path d="M12 17a3 3 0 0 0 3-3h4a3 3 0 0 0 3-3v-5a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3z" /></>)
+// ekle / ek (yeni sohbet, ekle butonu)
+mk('plus', <> <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>)
 // asagi dogru ok (sonraya in)
 mk('arrowDown', <> <polyline points="6 9 12 15 18 9" /><line x1="12" y1="2" x2="12" y2="18" /></>)
 // canli baglanti durumu icin nokta isareti (sade)
