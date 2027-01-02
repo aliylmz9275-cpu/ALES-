@@ -5,6 +5,7 @@ import App from './App.jsx'
 // stil kullaniyor ve satir ici stil her zaman kazanir, ama <style> ile
 // enjekte ettigi @keyframes/global kurallar sirayla degerlendirilir.
 import './index.css'
+import './design.css'
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)')
 const applyTheme = () => {

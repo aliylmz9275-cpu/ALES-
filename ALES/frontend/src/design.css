@@ -1,0 +1,24 @@
+:root,.theme-light{--canvas:#fbfbfc;--surface:#fff;--surface-hover:#f0f0f3;--surface-border:#f0f0f3;--text:#17171a;--text-soft:#6f6f78}
+.theme-dark{--canvas:#0c0c0e;--surface:#1b1b1f;--surface-hover:#26262b;--surface-border:#26262b;--text:#ededf0;--text-soft:#95959f}
+.sd-topbar{border:0;justify-content:space-between;padding:10px 12px;background:var(--canvas)}
+.sd-topbar>.sd-btn{border:0;background:none;width:44px;border-radius:50%;color:var(--text)}
+.sd-model{border:0;background:none;color:var(--text);font:600 18px Figtree,sans-serif;text-align-last:center;max-width:60%;text-overflow:ellipsis}
+.sd-model option{background:var(--surface)}
+.sd-empty-mark,.sd-empty>:not(.sd-empty-greeting){display:none}
+.sd-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%}
+.sd-empty-greeting{font:500 28px/1.3 Figtree,sans-serif;color:var(--text)}
+.sd-msg-bubble-user{border-radius:22px;padding:10px 18px}
+.sd-composer-wrap{border:0;padding:8px 12px 14px;background:var(--canvas)}
+.sd-composer-wrap :has(>.sd-composer-box){border:0;background:none;padding:0;box-shadow:none}
+.sd-composer-wrap .sd-composer-box{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px;padding:7px;border:1px solid var(--surface-hover);border-radius:28px;background:var(--surface)}
+.sd-composer-box>.sd-composer-attachment,.sd-composer-box>.sd-files-area{flex:0 0 100%}
+.sd-composer-box>.sd-composer-input{flex:1 1 0;min-width:0;border:0;background:none;outline:0;font-size:17px}
+.sd-composer-box>.sd-btn{flex:0 0 44px;width:44px;height:44px;min-width:0!important;border:0;background:none;border-radius:50%;padding:0;margin:0!important;color:var(--text)}
+.sd-composer-box>.sd-btn-primary{background:var(--text);color:var(--canvas)}
+.sd-drawer{width:100%;max-width:480px;background:var(--canvas);border:0}
+.sd-drawer-header,.sd-drawer-section,.sd-drawer-search,.sd-drawer-footer{border:0}
+.sd-drawer-header,.sd-drawer-footer{background:var(--canvas)}
+.sd-drawer .sd-brand-mark,.sd-drawer-brand-mark,.sd-drawer-search>svg,.sd-drawer-list .sd-drawer-icon{display:none}
+.sd-drawer-close{border:0;background:none}
+.sd-search-pill{width:100%;border:0;background:none;color:var(--text);text-align:left;font-size:16px}
+.sd-drawer-item-del{border:0;background:none;opacity:.5}

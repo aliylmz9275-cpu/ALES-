@@ -1693,7 +1693,7 @@ export default function App() {
         </div>
         <div className="sd-drawer-search">
           <Icon name="search" size={16} style={{ color: 'var(--text-soft)' }} />
-          <input className="sd-search-pill" type="text" placeholder="Yeni sohbet" readOnly onClick={createNewChat} />
+          <input className="sd-search-pill" type="text" value="+ Yeni sohbet" readOnly onClick={createNewChat} />
         </div>
         <div className="sd-drawer-section">
           <div className="sd-drawer-section-title">Geçmiş</div>
@@ -1740,16 +1740,12 @@ export default function App() {
         <button className="sd-btn sd-btn-ghost" onClick={() => setDrawerOpen(true)} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Menü">
           <Icon name="menu" size={20} />
         </button>
-        <div className="sd-brand">
-          <div className="sd-brand-mark">A</div>
-          <div className="sd-brand-name">ALES</div>
-        </div>
-        <div className={`sd-status-pill ${connected ? 'ok' : 'warn'}`}>
-          <span className={`sd-status-dot ${connected ? 'on' : ''}`}></span>
-          {connected ? 'Bağlı' : lastError ? 'Bağlantı hatası' : 'Bağlanıyor…'}
-        </div>
+        <select className="sd-model" aria-label="Model" value={selectedModel?.name || ''} onChange={e => selectModel(models.find(m => m.name === e.target.value))}>
+          <option value="" disabled>{connected ? 'Model seç' : 'Bağlanıyor…'}</option>
+          {models.map(m => <option key={m.name} value={m.name}>{m.name.split('/').pop()}</option>)}
+        </select>
         <button className="sd-btn sd-btn-ghost" onClick={createNewChat} style={{ minHeight: 44, minWidth: 44, padding: 0 }} aria-label="Yeni sohbet">
-          <Icon name="send" size={20} />
+          <Icon name="edit" size={20} />
         </button>
       </header>
 
@@ -1786,8 +1782,9 @@ export default function App() {
       <div className="sd-chat-wrap">
         <div className="sd-messages" ref={messagesRef} onScroll={handleScroll}>
           {messages.length === 0 && !thinking && !lastError && (
-            <div className="sd-home">
-              <div className="sd-home-greeting">Selam {authUser?.name || 'misafir'}.</div>
+            <div className="sd-empty">
+              <div className="sd-empty-mark"><Icon name="chat" size={30} /></div>
+              <div className="sd-empty-greeting">Selam {authUser?.name || 'misafir'}.</div>
             </div>
           )}
           {messages.map((m, i) => (
@@ -1831,55 +1828,53 @@ export default function App() {
         )}
 
         <div className="sd-composer-wrap">
-          <div className="sd-composer-pill">
-            <div className="sd-composer-box">
-              {attachedImage && (
-                <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                  <img src={attachedPreview} alt="" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
-                  <button className="sd-btn sd-btn-ghost" onClick={removeAttachment} style={{ minHeight: 28, padding: '0 6px' }}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              )}
-              {attachedFiles.length > 0 && (
-                <div className="sd-files-area" style={{ width: '100%', marginBottom: 6 }}>
-                  {attachedFiles.map(f => (
-                    <div key={f.name} className="sd-file-chip">
-                      <span className="sd-file-chip-name">{f.name}</span>
-                      <span className="sd-file-chip-size">· {fmtSize(f.size)}</span>
-                      <button className="sd-chip-remove" onClick={() => removeFile(f.name)} title="Çıkar" aria-label="Çıkar">
-                        <Icon name="close" size={12} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
-                <Icon name="file" size={18} />
-                <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
-              </label>
-              <textarea
-                className="sd-composer-input"
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-                placeholder={connected ? "ALES'e sor" : 'Bağlanıyor…'}
-                disabled={!connected}
-                rows={1}
-                style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
-              />
-              <label htmlFor="ales-file-input" className="sd-btn sd-btn-ghost" title="Dosya ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
-                <Icon name="file" size={18} />
-                <input id="ales-file-input" type="file" style={{ display: 'none' }} onChange={attachFile} />
-              </label>
-              <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
-                <Icon name="mic" size={18} />
-              </button>
-              <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
-                disabled={!connected || (!input.trim() && !attachedImage && attachedFiles.length === 0)} style={{ minHeight: 40, minWidth: 40, padding: 0 }} aria-label="Gönder">
-                <Icon name="send" size={16} />
-              </button>
-            </div>
+          <div className="sd-composer-box">
+            {attachedImage && (
+              <div className="sd-composer-attachment" style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <img src={attachedPreview} alt="" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
+                <button className="sd-btn sd-btn-ghost" onClick={removeAttachment} style={{ minHeight: 28, padding: '0 6px' }}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
+            {attachedFiles.length > 0 && (
+              <div className="sd-files-area" style={{ width: '100%', marginBottom: 6 }}>
+                {attachedFiles.map(f => (
+                  <div key={f.name} className="sd-file-chip">
+                    <span className="sd-file-chip-name">{f.name}</span>
+                    <span className="sd-file-chip-size">· {fmtSize(f.size)}</span>
+                    <button className="sd-chip-remove" onClick={() => removeFile(f.name)} title="Çıkar" aria-label="Çıkar">
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <label htmlFor="ales-image-input" className="sd-btn sd-btn-ghost" title="Resim ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+              <Icon name="plus" size={18} />
+              <input id="ales-image-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={attachImage} />
+            </label>
+            <textarea
+              className="sd-composer-input"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
+              placeholder={connected ? "ALES'e sor" : 'Bağlanıyor…'}
+              disabled={!connected}
+              rows={1}
+              style={{ resize: 'none', minHeight: 40, maxHeight: 120, overflowY: 'auto' }}
+            />
+            <label htmlFor="ales-file-input" className="sd-btn sd-btn-ghost" title="Dosya ekle" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+              <Icon name="file" size={18} />
+              <input id="ales-file-input" type="file" style={{ display: 'none' }} onChange={attachFile} />
+            </label>
+            <button className="sd-btn sd-btn-ghost" onClick={startVoice} title="Konusarak yaz (tarayici destekliyorsa)" style={{ minHeight: 40, minWidth: 40, padding: 0 }}>
+              <Icon name="mic" size={18} />
+            </button>
+            <button className="sd-btn sd-btn-primary" onClick={() => sendMessage()}
+              disabled={!connected || (!input.trim() && !attachedImage && attachedFiles.length === 0)} style={{ minHeight: 40, minWidth: 40, padding: 0 }} aria-label="Gönder">
+              <Icon name="up" size={16} />
+            </button>
           </div>
         </div>
       </div>
