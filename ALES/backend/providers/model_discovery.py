@@ -56,6 +56,7 @@ _FALLBACK_MODELS = _CFG_FALLBACK_MODELS
 _NON_CHAT_KEYWORDS = (
     "embed", "audio", "image", "safety", "moderation", "whisper",
     "tts", "dall-e", "text-embedding", "babbage", "ada", "classification",
+    "clip", "pii", "guard", "detector", "topic-control", "safety-mesh",
 )
 
 

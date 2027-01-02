@@ -1635,7 +1635,7 @@ export default function App() {
       const d = await res.json()
       if (res.ok && d.success && Array.isArray(d.models)) {
         const allowed = { groq: true, gemini: true, nvidia: true }
-        const list = d.models.filter(m => allowed[m.provider] && m.supports_chat)
+        const list = d.models.filter(m => allowed[m.provider] && m.supports_chat && m.is_working)
         // Ayni model birden fazla saglayicida varsa bir kez listele, sirala
         const uniq = []
         const seen = new Set()

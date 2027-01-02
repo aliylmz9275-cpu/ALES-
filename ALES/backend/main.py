@@ -1977,7 +1977,7 @@ async def api_models(context: Annotated[UserContext, Depends(get_current_user_co
                 "is_working": m.is_working,
                 "source": m.source,
             }
-            for m in models
+            for m in models if m.is_working
         ],
     }
 
