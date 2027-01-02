@@ -711,9 +711,12 @@ async def run_agent(user_message: str, ws: WebSocket = None, conversation_histor
 
         if selected_model and selected_model.get("provider") and selected_model.get("model"):
             prov = router.providers.get(selected_model["provider"])
-            if prov and getattr(prov, "client", None):
-                provider, client, model = selected_model["provider"], prov.client, selected_model["model"]
+            if prov and prov.is_healthy and not router._is_model_broken(prov.provider, selected_model["model"]):
+                # Use the ProviderClient wrapper (has retry, circuit breaker, 422 handling),
+                # not the raw AsyncOpenAI client.
+                provider, client, model = selected_model["provider"], prov, selected_model["model"]
             else:
+                # Selected model is unhealthy or broken — fail over to next available.
                 provider, client, model = await router.get_next_available(effort=effort)
         else:
             provider, client, model = await router.get_next_available(effort=effort)
